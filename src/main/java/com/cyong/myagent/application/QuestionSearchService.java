@@ -11,6 +11,7 @@ import java.util.Optional;
 @Service
 public class QuestionSearchService {
     private final QuestionRepository questionRepository;
+    private static final int MIN_SCORE = 80;
 
     public QuestionSearchService(QuestionRepository questionRepository) {
         this.questionRepository = questionRepository;
@@ -26,8 +27,8 @@ public class QuestionSearchService {
         return questionRepository.findAll()
                 .stream()
                 .map(question -> new ScoredQuestion(question, calculateScore(question, terms)))
-                .filter(item -> item.score() > 0)
-                .sorted(Comparator.comparingInt(ScoredQuestion::score).reversed().thenComparing(item -> item.question().title()))
+                .filter(item -> item.score() >= MIN_SCORE)
+                .sorted(Comparator.comparingInt(ScoredQuestion::score).reversed())
                 .map(ScoredQuestion::question)
                 .toList();
     }
@@ -49,18 +50,18 @@ public class QuestionSearchService {
 
         for(String term : terms) {
             if(title.contains(term)) {
-                score += 100;
+                score += 120;
             }
             if (tags.contains(term) || keywords.contains(term)) {
-                score += 60;
+                score += 80;
             }
 
             if (category.contains(term)) {
-                score += 40;
+                score += 30;
             }
 
             if (questionText.contains(term)) {
-                score += 10;
+                score += 5;
             }
         }
         return score;

@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: my-agent
+  ai:
+    model:
+      chat: dashscope
+      embedding: dashscope
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    dashscope:
+      api-key: "REPLACE_WITH_DASHSCOPE_API_KEY"
+      chat:
+        options:
+          model: qwen-plus
+  datasource:
+    url: jdbc:mysql://localhost:3306/my_agent?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: "REPLACE_WITH_MYSQL_PASSWORD"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+  flyway:
+    enabled: true
+
+my-agent:
+  memory:
+    redis:
+      max-messages: 20
+      ttl: 7d
+
+server:
+  port: 8010
+
+amap:
+  weather:
+    base-url: https://restapi.amap.com
+    api-key: "REPLACE_WITH_AMAP_API_KEY"

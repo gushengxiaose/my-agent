@@ -1,0 +1,133 @@
+# my-agent 接口测试说明
+
+这个文件用于先跑通千问模型对话接口，方便你在 Apifox、Postman 或 IDEA HTTP Client 里可视化测试。
+
+## 0. Swagger UI 测试入口
+
+项目启动后，浏览器打开：
+
+```text
+http://localhost:8080/swagger-ui.html
+```
+
+如果你想看 OpenAPI 原始 JSON，打开：
+
+```text
+http://localhost:8080/v3/api-docs
+```
+
+在 Swagger UI 页面里：
+
+1. 找到要测试的接口分组，例如 `千问直连对话`。
+2. 展开 `POST /api/qwen/chat`。
+3. 点击 `Try it out`。
+4. 在 Request body 中填写 JSON。
+5. 点击 `Execute`。
+6. 查看下方 `Response body`。
+
+## 1. 启动前准备
+
+不要把 API Key 写进代码或配置文件。先在 PowerShell 中设置环境变量：
+
+```powershell
+$env:AI_DASHSCOPE_API_KEY="你的千问 DashScope API Key"
+```
+
+然后启动 qwen 配置：
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=qwen"
+```
+
+启动成功后，控制台应该能看到类似信息：
+
+```text
+Started MyAgentApplication
+Tomcat started on port 8080
+```
+
+## 2. 千问直连对话接口
+
+这个接口直接调用千问模型，不走本地 Java 高频题知识库，适合先验证大模型是否接通。
+
+请求配置：
+
+```text
+Method: POST
+URL: http://localhost:8080/api/qwen/chat
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "message": "请用面试回答的方式解释 Java HashMap 的底层结构"
+}
+```
+
+成功响应示例：
+
+```json
+{
+  "answer": "HashMap 的底层结构可以从 JDK 1.8 的数组、链表和红黑树三个部分来回答..."
+}
+```
+
+## 3. Java 高频题知识库问答接口
+
+这个接口会先从本地 `Java 高频题.md` 中检索相关题目，再把检索到的内容交给千问组织答案。
+
+请求配置：
+
+```text
+Method: POST
+URL: http://localhost:8080/api/chat
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "message": "HashMap 的底层结构是什么？"
+}
+```
+
+成功响应示例：
+
+```json
+{
+  "answer": "HashMap 的底层结构主要由数组、链表和红黑树组成...",
+  "references": [
+    {
+      "id": "Q001",
+      "title": "HashMap 的底层结构是什么？"
+    }
+  ]
+}
+```
+
+## 4. 常见问题
+
+如果控制台提示 API Key 相关错误，优先检查：
+
+- 当前 PowerShell 窗口是否设置了 `AI_DASHSCOPE_API_KEY`。
+- 是否在同一个 PowerShell 窗口里启动项目。
+- 是否使用了 `qwen` profile 启动项目。
+
+如果接口返回 404，优先检查：
+
+- 启动命令是否带了 `"-Dspring-boot.run.profiles=qwen"`。
+- 控制台是否真的显示项目启动成功。
+- 请求地址是否写成了 `/api/qwen/chat` 或 `/api/chat`。
+
+如果接口返回 400，通常是请求体不符合要求，比如：
+
+```json
+{
+  "message": ""
+}
+```
+
+`message` 不能为空。

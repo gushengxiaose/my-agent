@@ -11,8 +11,21 @@ class QuestionSearchServiceTest {
     private QuestionSearchService questionSearchService;
     @Test
     void shouldSearchHashMapQuestion() {
-        var result = questionSearchService.findById(999L);
+        var result = questionSearchService.search("HashMap");
 
-        assertTrue(result.isEmpty());
+        assertFalse(result.isEmpty());
+        assertTrue(result.get(0).title().contains("HashMap"));
+    }
+
+    @Test
+    void shouldNotReturnMysqlForHashMapQuery() {
+        var result = questionSearchService.search("HashMap");
+        assertTrue(result.stream().noneMatch(q -> q.title().contains("MySQL")));
+    }
+    @Test
+    void shouldRankConcurrentHashMapQuestionFirst() {
+        var result = questionSearchService.search("ConcurrentHashMap");
+        assertFalse(result.isEmpty());
+        assertTrue(result.get(0).title().contains("ConcurrentHashMap"));
     }
 }

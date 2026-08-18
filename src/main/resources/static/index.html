@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="my-agent Java 面试桌宠助手">
+    <title>my-agent</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="历史会话">
+        <div class="brand">
+            <img src="/assets/pet.gif" alt="my-agent 桌宠" class="brand-pet">
+            <div>
+                <strong>my-agent</strong>
+                <span>Java 面试桌宠</span>
+            </div>
+            <button class="icon-button sidebar-close" id="sidebarClose" type="button" title="关闭历史记录" aria-label="关闭历史记录">×</button>
+        </div>
+
+        <button class="new-chat-button" id="newChatButton" type="button">
+            <span aria-hidden="true">＋</span>
+            新建对话
+        </button>
+
+        <div class="history-heading">
+            <span>历史记录</span>
+            <button class="text-button" id="clearHistoryButton" type="button">清空</button>
+        </div>
+        <nav class="history-list" id="historyList" aria-label="会话列表"></nav>
+
+        <div class="sidebar-footer">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>知识库已连接</span>
+        </div>
+    </aside>
+
+    <main class="chat-panel">
+        <header class="topbar">
+            <button class="icon-button menu-button" id="menuButton" type="button" title="打开历史记录" aria-label="打开历史记录">☰</button>
+            <div class="conversation-title">
+                <strong id="conversationTitle">新对话</strong>
+                <span id="conversationSubtitle">选择模式，然后开始提问</span>
+            </div>
+            <div class="mode-switch" role="group" aria-label="对话模式">
+                <button type="button" data-mode="general">普通对话</button>
+                <button type="button" data-mode="interview" class="active">Java 面试</button>
+            </div>
+        </header>
+
+        <section class="message-area" id="messageArea" aria-live="polite">
+            <div class="empty-state" id="emptyState">
+                <button class="pet-button" id="petButton" type="button" title="和桌宠打个招呼">
+                    <img src="/assets/pet.gif" alt="粉色头发的 my-agent 桌宠">
+                </button>
+                <h1>今天想复习哪道 Java 面试题？</h1>
+                <p>我会先检索你的本地题库，再整理成适合面试表达的答案。</p>
+                <div class="suggestions" id="suggestions">
+                    <button type="button">HashMap 的底层结构是什么？</button>
+                    <button type="button">说说 synchronized 的实现原理</button>
+                    <button type="button">JVM 垃圾回收算法有哪些？</button>
+                </div>
+            </div>
+            <div class="messages" id="messages"></div>
+        </section>
+
+        <footer class="composer-wrap">
+            <form class="composer" id="chatForm">
+                <textarea id="messageInput" rows="1" maxlength="2000" placeholder="输入你的 Java 面试问题..." aria-label="聊天内容" required></textarea>
+                <button class="send-button" id="sendButton" type="submit" title="发送" aria-label="发送消息">↑</button>
+            </form>
+            <p class="composer-note">回答由 AI 生成，重要内容请结合源码与官方文档验证</p>
+        </footer>
+    </main>
+</div>
+
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>
