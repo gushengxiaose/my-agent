@@ -27,6 +27,7 @@ public class ConversationService {
     private final AgentToolRegistry agentToolRegistry;
     private final AgentRouter agentRouter;
     private final AgentRunService agentRunService;
+    private final AgentRunContextHolder agentRunContextHolder;
     private final Clock clock;
 
     @Autowired
@@ -37,9 +38,11 @@ public class ConversationService {
                                GeneratedKnowledgeService generatedKnowledgeService,
                                AgentToolRegistry agentToolRegistry,
                                AgentRunService agentRunService,
-                               AgentRouter agentRouter) {
+                               AgentRouter agentRouter,
+                               AgentRunContextHolder agentRunContextHolder) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                generatedKnowledgeService, agentToolRegistry, agentRunService, agentRouter, Clock.systemUTC());
+                generatedKnowledgeService, agentToolRegistry, agentRunService, agentRouter,
+                agentRunContextHolder, Clock.systemUTC());
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -48,7 +51,7 @@ public class ConversationService {
                         QwenChatService qwenChatService,
                         Clock clock) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                null, null, null, null, clock);
+                null, null, null, null, null, clock);
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -58,7 +61,7 @@ public class ConversationService {
                         GeneratedKnowledgeService generatedKnowledgeService,
                         Clock clock) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                generatedKnowledgeService, null, null, null, clock);
+                generatedKnowledgeService, null, null, null, null, clock);
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -69,6 +72,7 @@ public class ConversationService {
                         AgentToolRegistry agentToolRegistry,
                         AgentRunService agentRunService,
                         AgentRouter agentRouter,
+                        AgentRunContextHolder agentRunContextHolder,
                         Clock clock) {
         this.conversationRepository = conversationRepository;
         this.recentConversationMemory = recentConversationMemory;
@@ -78,6 +82,7 @@ public class ConversationService {
         this.agentToolRegistry = agentToolRegistry;
         this.agentRouter = agentRouter;
         this.agentRunService = agentRunService;
+        this.agentRunContextHolder = agentRunContextHolder;
         this.clock = clock;
     }
 
@@ -126,7 +131,10 @@ public class ConversationService {
 
         ConversationReply reply;
         try {
-            reply = generateReply(conversation.mode(), normalizedMessage, history, run);
+            reply = agentRunContextHolder == null
+                    ? generateReply(conversation.mode(), normalizedMessage, history, run)
+                    : agentRunContextHolder.execute(run,
+                    () -> generateReply(conversation.mode(), normalizedMessage, history, run));
             if (agentRunService != null) {
                 agentRunService.succeed(run);
             }

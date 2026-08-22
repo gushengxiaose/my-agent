@@ -5,6 +5,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -26,9 +27,11 @@ public class QwenChatService {
 
     private final ChatClient chatClient;
 
-    public QwenChatService(ChatClient.Builder chatClientBuilder) {
+    public QwenChatService(ChatClient.Builder chatClientBuilder,
+                           ToolCallbackProvider toolCallbackProvider) {
         this.chatClient = chatClientBuilder
                 .defaultSystem(SYSTEM_PROMPT)
+                .defaultTools(toolCallbackProvider)
                 .build();
     }
 

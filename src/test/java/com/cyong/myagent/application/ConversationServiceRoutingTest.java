@@ -48,6 +48,7 @@ class ConversationServiceRoutingTest {
                 registry,
                 null,
                 new AgentRouter(new AgentIntentClassifier(), registry),
+                null,
                 Clock.fixed(NOW, ZoneOffset.UTC)
         );
     }
