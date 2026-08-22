@@ -26,8 +26,8 @@ public class QuestionController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "根据 ID 查询面试题", description = "根据题目 ID 查询单个 Java 高频面试题")
-    public ResponseEntity<InterviewQuestion> findById(@PathVariable Long id) {
+    @Operation(summary = "根据知识库 ID 查询面试题", description = "根据文件名和题号组成的知识库 ID 查询单个 Java 高频面试题")
+    public ResponseEntity<InterviewQuestion> findById(@PathVariable String id) {
         return questionSearchService.findById(id)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());

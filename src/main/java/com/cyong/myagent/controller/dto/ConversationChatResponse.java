@@ -7,9 +7,10 @@ import java.util.List;
 
 public record ConversationChatResponse(
         String answer,
-        List<QuestionReference> references
+        List<QuestionReference> references,
+        boolean aiGenerated
 ) {
     public static ConversationChatResponse from(ConversationReply reply) {
-        return new ConversationChatResponse(reply.answer(), reply.references());
+        return new ConversationChatResponse(reply.answer(), reply.references(), reply.aiGenerated());
     }
 }

@@ -59,6 +59,27 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 
 未配置时，WebView 数据默认位于项目运行目录的 `data/webview`，不会再使用用户目录下的 C 盘路径。`data/` 已加入 Git 忽略规则。
 
+## RAG 知识库同步
+
+题库文件位于 `src/main/resources/knowledge/`，每道题使用文件内的序号和文件名生成稳定的业务 ID，例如 `java-basic.md` 的第 1 题对应 `java-basic-1`。文件内的序号只需要在当前文件中保持唯一，不要求不同文件之间连续编号。
+
+应用启动时会执行一次知识库同步：
+
+1. 扫描所有 Markdown 题库文件并解析题目、分类、标签和关键词。
+2. 把每道题映射为 Spring AI `Document`，使用稳定业务 ID 生成 Qdrant 所需的 UUID，并把 `knowledgeId`、题目标题和来源文件写入 metadata。
+3. 调用 DashScope Embedding 模型把文档转换为向量，每批最多 10 道题，写入 Qdrant `my-agent-knowledge` collection。
+4. 扫描 collection 中已有点，删除 metadata 中 `knowledgeId` 已不在当前 Markdown 集合里的旧点，处理题目删除和旧文件迁移。
+5. 用户提问时先做知识库边界判断，再执行向量相似度召回和关键词二次排序，最后把召回题目交给千问生成答案。
+
+修改或删除题库文件后，建议执行一次干净构建再启动，避免 `target/classes` 中残留旧资源：
+
+```powershell
+.\mvnw.cmd clean test
+.\mvnw.cmd spring-boot:run
+```
+
+启动日志中出现 `RAG knowledge base synchronized`，并且 `documents` 等于当前题库题目总数，才表示本次同步完成。Qdrant 使用 gRPC 端口 `6334`，HTTP 管理接口通常是 `6333`；Docker Desktop 或 Qdrant 服务不可用时，应用会在创建 Qdrant 客户端阶段无法启动。
+
 ## 启动桌面版
 
 在项目根目录执行：

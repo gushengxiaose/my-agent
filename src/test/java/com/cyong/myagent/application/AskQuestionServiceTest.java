@@ -38,11 +38,79 @@ class AskQuestionServiceTest {
 
         assertEquals("这是基于 RAG 上下文生成的回答。", result.answer());
         assertEquals(1, result.references().size());
-        assertEquals(1L, result.references().get(0).id());
+        assertEquals("1", result.references().get(0).id());
         assertTrue(result.references().get(0).title().contains("HashMap"));
 
         verify(ragKnowledgeService).retrieveQuestion("HashMap 的底层结构是什么？");
         verify(answerGenerator).generate("HashMap 的底层结构是什么？", List.of(question));
+    }
+
+    @Test
+    void shouldReturnOneKnowledgeQuestionWithoutCallingModel() {
+        var question = new InterviewQuestion(
+                1L,
+                "Java 中的八种基本数据类型分别是什么？它们的包装类有哪些？",
+                "Java 基础",
+                "简单",
+                List.of("基本数据类型", "包装类"),
+                List.of("byte", "short", "int", "long"),
+                "Java 有八种基本数据类型。",
+                "需要说明八种类型及其包装类。"
+        );
+        given(ragKnowledgeService.selectQuestionsForGeneration("给出一道Java基础面试题"))
+                .willReturn(List.of(question));
+
+        ChatAnswer result = askQuestionService.ask("给出一道Java基础面试题");
+
+        assertEquals("面试题：\nJava 中的八种基本数据类型分别是什么？它们的包装类有哪些？\n\n请你先作答，我会根据你的回答继续追问和点评。", result.answer());
+        assertEquals(1, result.references().size());
+        verifyNoInteractions(answerGenerator);
+    }
+
+    @Test
+    void shouldSelectKnowledgeQuestionWithoutCallingModelWhenVectorSearchMisses() {
+        var question = new InterviewQuestion(
+                1L,
+                "Java 中的抽象类和接口有什么区别？什么时候使用抽象类，什么时候使用接口？",
+                "Java 基础",
+                "中等",
+                List.of("抽象类", "接口"),
+                List.of("单继承", "多实现"),
+                "抽象类和接口分别表达公共实现与能力契约。",
+                "抽象类适合共享状态和实现，接口适合定义能力契约。"
+        );
+        given(ragKnowledgeService.selectQuestionsForGeneration("给出一道Java基础面试题"))
+                .willReturn(List.of(question));
+
+        ChatAnswer result = askQuestionService.ask("给出一道Java基础面试题");
+
+        assertTrue(result.answer().startsWith("面试题：\n"));
+        assertFalse(result.answer().contains("```"));
+        assertTrue(result.answer().contains("抽象类和接口有什么区别"));
+        verifyNoInteractions(answerGenerator);
+    }
+
+    @Test
+    void shouldGenerateExplanationWhenQuestionRequestAlsoAsksForAnswer() {
+        var question = new InterviewQuestion(
+                1L,
+                "Java 中的八种基本数据类型分别是什么？它们的包装类有哪些？",
+                "Java 基础",
+                "简单",
+                List.of("基本数据类型", "包装类"),
+                List.of("byte", "short", "int", "long"),
+                "Java 有八种基本数据类型。",
+                "需要说明八种类型及其包装类。"
+        );
+        given(ragKnowledgeService.retrieveQuestion("给出一道Java基础面试题并解析答案"))
+                .willReturn(List.of(question));
+        given(answerGenerator.generate("给出一道Java基础面试题并解析答案", List.of(question)))
+                .willReturn("这是题目解析。");
+
+        ChatAnswer result = askQuestionService.ask("给出一道Java基础面试题并解析答案");
+
+        assertEquals("这是题目解析。", result.answer());
+        verify(answerGenerator).generate("给出一道Java基础面试题并解析答案", List.of(question));
     }
     @Test
     void shouldReturnFallbackWhenRagFindsNothing() {

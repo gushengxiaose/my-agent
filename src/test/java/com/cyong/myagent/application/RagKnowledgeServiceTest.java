@@ -36,4 +36,14 @@ class RagKnowledgeServiceTest {
         assertFalse(result.isEmpty());
         assertTrue(result.get(0).title().contains("线程池"));
     }
+
+    @Test
+    void shouldSelectKnowledgeTitleForJavaBasicQuestionGeneration() {
+        var result = ragKnowledgeService.selectQuestionsForGeneration("给出一道Java基础面试题");
+
+        assertFalse(result.isEmpty());
+        assertEquals("java-basic", result.get(0).sourceFile());
+        assertTrue(result.get(0).category().contains("Java 基础"));
+        assertFalse(result.get(0).title().contains("代码"));
+    }
 }

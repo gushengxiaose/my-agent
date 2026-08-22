@@ -79,8 +79,10 @@ public class MyAgentDesktopApplication extends Application {
 
     private Stage createChatStage(int serverPort) {
         WebView webView = new WebView();
+        webView.setContextMenuEnabled(false);
+        webView.setFocusTraversable(true);
         webView.getEngine().setUserDataDirectory(resolveWebViewDataDirectory());
-        webView.getEngine().load("http://127.0.0.1:" + serverPort + "/");
+        webView.getEngine().load("http://127.0.0.1:" + serverPort + "/?desktop=1&ui=20260820-3");
 
         ProgressIndicator progressIndicator = new ProgressIndicator();
         progressIndicator.setMaxSize(44, 44);
@@ -91,6 +93,9 @@ public class MyAgentDesktopApplication extends Application {
             boolean loading = newState == Worker.State.SCHEDULED || newState == Worker.State.RUNNING;
             loadingLayer.setVisible(loading);
             loadingLayer.setManaged(loading);
+            if (newState == Worker.State.SUCCEEDED) {
+                refreshWebViewLayout(webView);
+            }
         });
 
         StackPane root = new StackPane(webView, loadingLayer);
@@ -107,11 +112,33 @@ public class MyAgentDesktopApplication extends Application {
         stage.setMinWidth(900);
         stage.setMinHeight(620);
         stage.setScene(scene);
+        stage.setOnShown(event -> refreshWebViewLayout(webView));
+        stage.widthProperty().addListener((observable, oldValue, newValue) -> refreshWebViewLayout(webView));
+        stage.heightProperty().addListener((observable, oldValue, newValue) -> refreshWebViewLayout(webView));
         stage.setOnCloseRequest(event -> {
             event.consume();
             stage.hide();
         });
         return stage;
+    }
+
+    private void refreshWebViewLayout(WebView webView) {
+        if (webView.getEngine().getLoadWorker().getState() != Worker.State.SUCCEEDED) {
+            return;
+        }
+
+        Platform.runLater(() -> {
+            webView.requestLayout();
+            webView.getEngine().executeScript("(() => {"
+                    + "document.documentElement.classList.add('desktop-webview');"
+                    + "void document.body.offsetHeight;"
+                    + "window.dispatchEvent(new Event('resize'));"
+                    + "requestAnimationFrame(() => {"
+                    + "void document.body.offsetHeight;"
+                    + "window.dispatchEvent(new Event('resize'));"
+                    + "});"
+                    + "})();");
+        });
     }
 
     private void configurePetStage() {

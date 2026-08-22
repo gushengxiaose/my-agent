@@ -33,11 +33,18 @@ public class QuestionSearchService {
                 .toList();
     }
 
-    public Optional<InterviewQuestion> findById(Long id){
+    public Optional<InterviewQuestion> findById(String id){
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
         return questionRepository.findAll()
                 .stream()
-                .filter(question -> question.id() == id)
+                .filter(question -> question.id().equals(id))
                 .findFirst();
+    }
+
+    public Optional<InterviewQuestion> findById(Long id){
+        return id == null ? Optional.empty() : findById(String.valueOf(id));
     }
 
     public int  calculateScore(InterviewQuestion question, String[] terms) {

@@ -32,6 +32,9 @@ public class ChatMessageEntity {
     @Column(name = "references_json", columnDefinition = "LONGTEXT")
     private String referencesJson;
 
+    @Column(name = "ai_generated", nullable = false)
+    private boolean aiGenerated;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -43,11 +46,12 @@ public class ChatMessageEntity {
         this.role = message.role();
         this.content = message.content();
         this.referencesJson = referencesJson;
+        this.aiGenerated = message.aiGenerated();
         this.createdAt = message.createdAt();
     }
 
     public ConversationMessage toDomain(List<QuestionReference> references) {
-        return new ConversationMessage(id, conversationId, role, content, references, createdAt);
+        return new ConversationMessage(id, conversationId, role, content, references, createdAt, aiGenerated);
     }
 
     public Long getId() {
@@ -56,5 +60,9 @@ public class ChatMessageEntity {
 
     public String getReferencesJson() {
         return referencesJson;
+    }
+
+    public boolean isAiGenerated() {
+        return aiGenerated;
     }
 }

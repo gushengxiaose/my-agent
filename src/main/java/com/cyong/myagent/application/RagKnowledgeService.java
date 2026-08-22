@@ -2,12 +2,20 @@ package com.cyong.myagent.application;
 
 import com.cyong.myagent.domain.InterviewQuestion;
 import com.cyong.myagent.infrastructure.rag.InterviewQuestionDocumentMapper;
+import io.qdrant.client.QdrantClient;
+import io.qdrant.client.grpc.JsonWithInt;
+import io.qdrant.client.grpc.Points;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,28 +26,130 @@ import java.util.Optional;
 @Service
 public class RagKnowledgeService {
 
+    private static final Logger log = LoggerFactory.getLogger(RagKnowledgeService.class);
     private static final int CANDIDATE_TOP_K = 8;
     private static final int RESULT_LIMIT = 3;
+    private static final int EMBEDDING_BATCH_SIZE = 10;
+    private static final int QDRANT_SCROLL_PAGE_SIZE = 100;
+    private static final int QDRANT_DELETE_BATCH_SIZE = 100;
+    private static final long QDRANT_OPERATION_TIMEOUT_SECONDS = 30;
     private static final double SIMILARITY_THRESHOLD = 0.5;
     private static final Pattern TECH_TERM_PATTERN = Pattern.compile("[a-z0-9+#.]{2,}");
 
     private final QuestionRepository questionRepository;
     private final InterviewQuestionDocumentMapper documentMapper;
     private final VectorStore vectorStore;
+    private final String qdrantCollectionName;
 
-    public RagKnowledgeService(QuestionRepository questionRepository, InterviewQuestionDocumentMapper documentMapper, VectorStore vectorStore) {
+    public RagKnowledgeService(QuestionRepository questionRepository,
+                               InterviewQuestionDocumentMapper documentMapper,
+                               VectorStore vectorStore,
+                               @Value("${spring.ai.vectorstore.qdrant.collection-name:my-agent-knowledge}")
+                               String qdrantCollectionName) {
         this.questionRepository = questionRepository;
         this.documentMapper = documentMapper;
         this.vectorStore = vectorStore;
+        this.qdrantCollectionName = qdrantCollectionName;
     }
 
     @PostConstruct
     public void indexKnowledgeBase(){
-        List<Document> documents = questionRepository.findAll()
+        List<InterviewQuestion> questions = questionRepository.findAll();
+        List<Document> documents = questions
                 .stream()
                 .map(documentMapper::toDocument)
                 .toList();
-        vectorStore.add(documents);
+        for (int start = 0; start < documents.size(); start += EMBEDDING_BATCH_SIZE) {
+            int end = Math.min(start + EMBEDDING_BATCH_SIZE, documents.size());
+            vectorStore.add(documents.subList(start, end));
+        }
+
+        Set<String> currentKnowledgeIds = questions.stream()
+                .map(InterviewQuestion::id)
+                .collect(Collectors.toUnmodifiableSet());
+        int deletedPoints = deleteStaleQdrantPoints(currentKnowledgeIds);
+        log.info("RAG knowledge base synchronized: documents={}, stalePointsDeleted={}",
+                documents.size(), deletedPoints);
+    }
+
+    public void indexQuestion(InterviewQuestion question) {
+        vectorStore.add(List.of(documentMapper.toDocument(question)));
+        log.info("AI generated knowledge indexed: knowledgeId={}", question.id());
+    }
+
+    /**
+     * VectorStore.add performs an upsert, but it cannot discover documents that
+     * were removed from Markdown. Qdrant's native scroll/delete APIs close that
+     * gap while keeping tests backed by SimpleVectorStore provider-neutral.
+     */
+    private int deleteStaleQdrantPoints(Set<String> currentKnowledgeIds) {
+        Optional<QdrantClient> qdrantClient = vectorStore.getNativeClient();
+        if (qdrantClient.isEmpty()) {
+            return 0;
+        }
+
+        List<Points.PointId> stalePointIds = new ArrayList<>();
+        Points.PointId offset = null;
+        try {
+            do {
+                Points.ScrollPoints.Builder request = Points.ScrollPoints.newBuilder()
+                        .setCollectionName(qdrantCollectionName)
+                        .setLimit(QDRANT_SCROLL_PAGE_SIZE)
+                        .setWithPayload(Points.WithPayloadSelector.newBuilder()
+                                .setInclude(Points.PayloadIncludeSelector.newBuilder()
+                                        .addFields("knowledgeId")
+                                        .build())
+                                .build());
+                if (offset != null) {
+                    request.setOffset(offset);
+                }
+
+                Points.ScrollResponse response = qdrantClient.get()
+                        .scrollAsync(request.build())
+                        .get(QDRANT_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                for (Points.RetrievedPoint point : response.getResultList()) {
+                    String knowledgeId = payloadText(point.getPayloadMap().get("knowledgeId"));
+                    if (!currentKnowledgeIds.contains(knowledgeId)) {
+                        stalePointIds.add(point.getId());
+                    }
+                }
+                offset = response.hasNextPageOffset()
+                        ? response.getNextPageOffset()
+                        : null;
+            } while (offset != null);
+
+            for (int start = 0; start < stalePointIds.size(); start += QDRANT_DELETE_BATCH_SIZE) {
+                int end = Math.min(start + QDRANT_DELETE_BATCH_SIZE, stalePointIds.size());
+                qdrantClient.get()
+                        .deleteAsync(qdrantCollectionName, stalePointIds.subList(start, end))
+                        .get(QDRANT_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }
+            return stalePointIds.size();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Qdrant 索引同步被中断", exception);
+        } catch (TimeoutException | java.util.concurrent.ExecutionException exception) {
+            throw new IllegalStateException("Qdrant 索引同步失败", exception);
+        }
+    }
+
+    private String payloadText(JsonWithInt.Value value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.hasStringValue()) {
+            return value.getStringValue();
+        }
+        if (value.hasIntegerValue()) {
+            return String.valueOf(value.getIntegerValue());
+        }
+        if (value.hasDoubleValue()) {
+            return String.valueOf(value.getDoubleValue());
+        }
+        if (value.hasBoolValue()) {
+            return String.valueOf(value.getBoolValue());
+        }
+        return null;
     }
 
     public List<Document> retrieve(String query){
@@ -126,7 +236,7 @@ public class RagKnowledgeService {
     }
 
     public List<InterviewQuestion> retrieveQuestion(String query){
-        Map<Long, InterviewQuestion> questionMap = questionRepository.findAll()
+        Map<String, InterviewQuestion> questionMap = questionRepository.findAll()
                 .stream()
                 .collect(Collectors.toMap(InterviewQuestion::id, question -> question));
         return retrieve(query)
@@ -138,13 +248,56 @@ public class RagKnowledgeService {
                 .toList();
     }
 
-    public Optional<Long> extractQuestionId(Document document) {
-        Object questionId = document.getMetadata().get("question");
-        if(questionId instanceof Number number){
-            return Optional.of(number.longValue());
+    /**
+     * Selects a question for the "give me a question" workflow. A generic
+     * generation request is not a good vector-search query, so use the
+     * requested category first and only fall back to vector retrieval when
+     * no category can be identified.
+     */
+    public List<InterviewQuestion> selectQuestionsForGeneration(String query) {
+        String normalizedQuery = normalize(query);
+        List<InterviewQuestion> allQuestions = questionRepository.findAll();
+
+        List<InterviewQuestion> categoryMatches = allQuestions.stream()
+                .filter(question -> categoryMatches(normalizedQuery, question))
+                .limit(RESULT_LIMIT)
+                .toList();
+        if (!categoryMatches.isEmpty()) {
+            return categoryMatches;
+        }
+
+        List<InterviewQuestion> retrieved = retrieveQuestion(query);
+        if (!retrieved.isEmpty()) {
+            return retrieved;
+        }
+
+        // "给出一道题" has no topic to search for. Keep the default pool in
+        // Java interview order instead of asking the model to invent a topic.
+        return allQuestions.stream()
+                .filter(question -> normalize(question.sourceFile()).startsWith("java-"))
+                .limit(RESULT_LIMIT)
+                .toList();
+    }
+
+    private boolean categoryMatches(String normalizedQuery, InterviewQuestion question) {
+        String category = compact(normalize(question.category()));
+        return !category.isBlank() && compact(normalizedQuery).contains(category);
+    }
+
+    private String compact(String value) {
+        return value.replaceAll("\\s+", "");
+    }
+
+    public Optional<String> extractQuestionId(Document document) {
+        Object questionId = document.getMetadata().get("knowledgeId");
+        if (questionId == null) {
+            questionId = document.getMetadata().get("question");
         }
         if(questionId instanceof String text && !text.isBlank()){
-            return Optional.of(Long.parseLong(text));
+            return Optional.of(text);
+        }
+        if(questionId instanceof Number number){
+            return Optional.of(String.valueOf(number.longValue()));
         }
         return Optional.empty();
     }
@@ -163,6 +316,10 @@ public class RagKnowledgeService {
         terms.add(question.category());
         terms.addAll(question.tags());
         terms.addAll(question.keywords());
+        if (question.aiGenerated()) {
+            // AI 生成题的原始用户问题就是最可靠的检索入口，尤其是待分类问题。
+            terms.add(question.title());
+        }
 
         return terms.stream()
                 .map(this::normalize)

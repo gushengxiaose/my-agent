@@ -1,4 +1,40 @@
 const DEFAULT_MODE = "interview";
+const DESKTOP_MODE = new URLSearchParams(window.location.search).get("desktop") === "1";
+const SIDEBAR_WIDTH_KEY = "my-agent.sidebar-width";
+const HISTORY_GROUPS_KEY = "my-agent.history-groups";
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_MAX_WIDTH = 480;
+const EMOJI_FALLBACKS = [
+    { emoji: "⚠️", symbol: "▲", label: "警告", className: "warning" },
+    { emoji: "🔹", symbol: "◆", label: "重点", className: "diamond" },
+    { emoji: "🔸", symbol: "◇", label: "重点", className: "diamond" },
+    { emoji: "💡", symbol: "✦", label: "提示", className: "tip" },
+    { emoji: "✅", symbol: "✓", label: "正确", className: "success" },
+    { emoji: "📌", symbol: "•", label: "要点", className: "pin" },
+    { emoji: "🔍", symbol: "⌕", label: "检索", className: "search" },
+    { emoji: "🌟", symbol: "★", label: "亮点", className: "star" },
+    { emoji: "⚠", symbol: "▲", label: "警告", className: "warning" },
+    { emoji: "😊", symbol: "☺", label: "微笑", className: "smile" },
+    { emoji: "👍", symbol: "+1", label: "赞同", className: "like" },
+    { emoji: "👇", symbol: "↓", label: "注意下方", className: "down" },
+    { emoji: "❌", symbol: "×", label: "错误", className: "error" },
+    { emoji: "❗", symbol: "!", label: "重要", className: "important" },
+    { emoji: "⭕", symbol: "○", label: "说明", className: "circle" },
+    { emoji: "✔️", symbol: "✓", label: "完成", className: "success" },
+    { emoji: "➡️", symbol: "→", label: "下一步", className: "arrow" },
+    { emoji: "⬆️", symbol: "↑", label: "向上", className: "arrow" },
+    { emoji: "⬇️", symbol: "↓", label: "向下", className: "arrow" },
+    { emoji: "🎯", symbol: "◎", label: "目标", className: "target" },
+    { emoji: "🧠", symbol: "◉", label: "理解", className: "brain" },
+    { emoji: "🚀", symbol: ">>", label: "推进", className: "rocket" },
+    { emoji: "🔥", symbol: "!", label: "热点", className: "fire" },
+    { emoji: "💬", symbol: "...", label: "对话", className: "chat" },
+    { emoji: "📝", symbol: "✎", label: "记录", className: "note" },
+    { emoji: "📚", symbol: "▤", label: "资料", className: "books" },
+    { emoji: "🔗", symbol: "↗", label: "链接", className: "link" },
+    { emoji: "⚙️", symbol: "*", label: "配置", className: "settings" },
+    { emoji: "🎉", symbol: "*", label: "完成", className: "celebrate" }
+];
 const MODE_META = {
     interview: {
         label: "Java 面试",
@@ -12,6 +48,8 @@ const MODE_META = {
     }
 };
 
+document.documentElement.classList.toggle("desktop-webview", DESKTOP_MODE);
+
 const elements = {
     sidebar: document.querySelector("#sidebar"),
     sidebarBackdrop: document.querySelector("#sidebarBackdrop"),
@@ -20,6 +58,7 @@ const elements = {
     newChatButton: document.querySelector("#newChatButton"),
     clearHistoryButton: document.querySelector("#clearHistoryButton"),
     historyList: document.querySelector("#historyList"),
+    sidebarResizer: document.querySelector("#sidebarResizer"),
     conversationTitle: document.querySelector("#conversationTitle"),
     conversationSubtitle: document.querySelector("#conversationSubtitle"),
     modeButtons: [...document.querySelectorAll("[data-mode]")],
@@ -39,6 +78,8 @@ let activeConversationId = null;
 let selectedMode = DEFAULT_MODE;
 let isSending = false;
 let toastTimer;
+let sidebarResizeState = null;
+let collapsedHistoryGroups = loadCollapsedHistoryGroups();
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -198,49 +239,119 @@ function render() {
 function renderHistory() {
     elements.historyList.replaceChildren();
     if (conversations.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "history-empty";
-        empty.textContent = "还没有聊天记录";
-        elements.historyList.append(empty);
+        renderHistoryGroup(elements.historyList, "general", []);
+        renderHistoryGroup(elements.historyList, "interview", []);
         return;
     }
 
-    conversations
+    const sortedConversations = conversations
         .slice()
-        .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-        .forEach(conversation => {
-            const item = document.createElement("div");
-            item.className = `history-item${conversation.id === activeConversationId ? " active" : ""}`;
+        .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
-            const openButton = document.createElement("button");
-            openButton.type = "button";
-            openButton.className = "history-open";
-            openButton.addEventListener("click", () => switchConversation(conversation.id));
+    ["general", "interview"].forEach(mode => {
+        renderHistoryGroup(
+            elements.historyList,
+            mode,
+            sortedConversations.filter(conversation => (conversation.mode ?? DEFAULT_MODE) === mode)
+        );
+    });
+}
 
-            const content = document.createElement("span");
-            content.className = "history-item-content";
+function renderHistoryGroup(container, mode, groupConversations) {
+    const group = document.createElement("section");
+    group.className = "history-group";
 
-            const title = document.createElement("strong");
-            title.textContent = conversation.title || "新对话";
-            const meta = document.createElement("span");
-            meta.textContent = `${MODE_META[conversation.mode]?.label ?? "Java 面试"} · ${formatTime(conversation.updatedAt)}`;
-            content.append(title, meta);
-            openButton.append(content);
+    const groupId = `history-group-${mode}`;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "history-group-toggle";
+    toggle.setAttribute("aria-expanded", String(!collapsedHistoryGroups[mode]));
+    toggle.setAttribute("aria-controls", groupId);
+    toggle.addEventListener("click", () => toggleHistoryGroup(mode));
 
-            const deleteButton = document.createElement("button");
-            deleteButton.type = "button";
-            deleteButton.className = "history-delete";
-            deleteButton.title = "删除该对话";
-            deleteButton.setAttribute("aria-label", `删除 ${conversation.title}`);
-            deleteButton.textContent = "×";
-            deleteButton.addEventListener("click", event => {
-                event.stopPropagation();
-                deleteConversation(conversation.id);
-            });
+    const chevron = document.createElement("span");
+    chevron.className = "history-group-chevron";
+    chevron.textContent = "⌄";
+    chevron.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "history-group-label";
+    label.textContent = MODE_META[mode].label;
+    const count = document.createElement("span");
+    count.className = "history-group-count";
+    count.textContent = String(groupConversations.length);
+    toggle.append(chevron, label, count);
 
-            item.append(openButton, deleteButton);
-            elements.historyList.append(item);
-        });
+    const list = document.createElement("div");
+    list.className = "history-group-list";
+    list.id = groupId;
+    list.hidden = Boolean(collapsedHistoryGroups[mode]);
+
+    if (groupConversations.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "history-group-empty";
+        empty.textContent = "还没有聊天记录";
+        list.append(empty);
+    } else {
+        groupConversations.forEach(conversation => list.append(createHistoryItem(conversation)));
+    }
+
+    group.append(toggle, list);
+    container.append(group);
+}
+
+function createHistoryItem(conversation) {
+    const item = document.createElement("div");
+    item.className = `history-item${conversation.id === activeConversationId ? " active" : ""}`;
+
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "history-open";
+    openButton.addEventListener("click", () => switchConversation(conversation.id));
+
+    const content = document.createElement("span");
+    content.className = "history-item-content";
+    const title = document.createElement("strong");
+    title.textContent = conversation.title || "新对话";
+    const meta = document.createElement("span");
+    meta.textContent = `${MODE_META[conversation.mode]?.label ?? "Java 面试"} · ${formatTime(conversation.updatedAt)}`;
+    content.append(title, meta);
+    openButton.append(content);
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "history-delete";
+    deleteButton.title = "删除该对话";
+    deleteButton.setAttribute("aria-label", `删除 ${conversation.title}`);
+    deleteButton.textContent = "×";
+    deleteButton.addEventListener("click", event => {
+        event.stopPropagation();
+        deleteConversation(conversation.id);
+    });
+
+    item.append(openButton, deleteButton);
+    return item;
+}
+
+function loadCollapsedHistoryGroups() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(HISTORY_GROUPS_KEY) ?? "{}");
+        return {
+            general: Boolean(saved.general),
+            interview: Boolean(saved.interview)
+        };
+    } catch {
+        return { general: false, interview: false };
+    }
+}
+
+function toggleHistoryGroup(mode) {
+    collapsedHistoryGroups[mode] = !collapsedHistoryGroups[mode];
+    try {
+        localStorage.setItem(HISTORY_GROUPS_KEY, JSON.stringify(collapsedHistoryGroups));
+    } catch {
+        // localStorage 不可用时不影响当前页面的折叠操作。
+    }
+    renderHistory();
 }
 
 function renderHeader() {
@@ -308,7 +419,14 @@ function createMessageElement(message) {
     label.textContent = message.role === "user" ? "你" : "my-agent";
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = message.content;
+    if (message.role === "assistant" && message.pending) {
+        bubble.append(createTypingIndicator());
+    } else if (message.role === "assistant") {
+        bubble.classList.add("markdown-body");
+        bubble.innerHTML = renderMarkdown(message.content || "");
+    } else {
+        bubble.textContent = message.content;
+    }
     body.append(label, bubble);
 
     if (Array.isArray(message.references) && message.references.length > 0) {
@@ -319,10 +437,25 @@ function createMessageElement(message) {
         references.append(heading);
         message.references.forEach(reference => {
             const line = document.createElement("div");
-            line.textContent = `#${reference.id} ${reference.title}`;
+            line.append(document.createTextNode(`#${reference.id} ${reference.title}`));
+            if (reference.aiGenerated) {
+                const badge = document.createElement("span");
+                badge.className = "reference-ai-badge";
+                badge.textContent = "AI 生成";
+                line.append(badge);
+            }
             references.append(line);
         });
         body.append(references);
+    }
+
+    const aiGenerated = message.role === "assistant"
+        && (Boolean(message.aiGenerated) || (!message.pending && (!message.references || message.references.length === 0)));
+    if (aiGenerated && !message.pending) {
+        const notice = document.createElement("div");
+        notice.className = "ai-notice";
+        notice.textContent = "内容由大模型生成，注意辨别";
+        body.append(notice);
     }
 
     row.append(body);
@@ -358,6 +491,7 @@ async function sendMessage(rawMessage) {
         pendingMessage.pending = false;
         pendingMessage.content = body.answer || "模型没有返回有效内容，请稍后再试。";
         pendingMessage.references = Array.isArray(body.references) ? body.references : [];
+        pendingMessage.aiGenerated = Boolean(body.aiGenerated);
 
         await loadConversationMessages(conversation);
     } catch (error) {
@@ -415,6 +549,334 @@ function showToast(message) {
     toastTimer = window.setTimeout(() => elements.toast.classList.remove("visible"), 3200);
 }
 
+function createTypingIndicator() {
+    const typing = document.createElement("span");
+    typing.className = "typing";
+    typing.setAttribute("aria-label", "正在思考");
+    typing.append(document.createElement("span"), document.createElement("span"), document.createElement("span"));
+    return typing;
+}
+
+function escapeHtml(value) {
+    return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+}
+
+function renderMarkdown(markdown) {
+    const source = String(markdown).replace(/\r\n?/g, "\n");
+    const lines = source.split("\n");
+    const output = [];
+    let paragraph = [];
+    let listType = null;
+    let listItems = [];
+    let codeLines = null;
+
+    const flushParagraph = () => {
+        if (paragraph.length === 0) {
+            return;
+        }
+        output.push(`<p>${renderInlineMarkdown(paragraph.join("\n")).replaceAll("\n", "<br>")}</p>`);
+        paragraph = [];
+    };
+    const flushList = () => {
+        if (!listType) {
+            return;
+        }
+        output.push(`<${listType}>${listItems.map(item => `<li>${renderInlineMarkdown(item)}</li>`).join("")}</${listType}>`);
+        listType = null;
+        listItems = [];
+    };
+
+    for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+
+        if (codeLines) {
+            if (/^\s*```/.test(line)) {
+                output.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+                codeLines = null;
+            } else {
+                codeLines.push(line);
+            }
+            continue;
+        }
+
+        const fence = line.match(/^\s*```(?:[\w+#.-]+)?\s*$/);
+        if (fence) {
+            flushParagraph();
+            flushList();
+            codeLines = [];
+            continue;
+        }
+
+        const table = parseTableAt(lines, index);
+        if (table) {
+            flushParagraph();
+            flushList();
+            output.push(table.html);
+            index = table.nextIndex - 1;
+            continue;
+        }
+
+        if (/^\s*$/.test(line)) {
+            flushParagraph();
+            flushList();
+            continue;
+        }
+
+        const heading = line.match(/^\s*(#{1,4})\s+(.+?)\s*#*\s*$/);
+        if (heading) {
+            flushParagraph();
+            flushList();
+            const level = heading[1].length;
+            output.push(`<h${level}>${renderHeading(heading[2])}</h${level}>`);
+            continue;
+        }
+
+        if (/^\s*(?:---+|\*\*\*+)\s*$/.test(line)) {
+            flushParagraph();
+            flushList();
+            output.push("<hr>");
+            continue;
+        }
+
+        const quote = line.match(/^\s*>\s?(.*)$/);
+        if (quote) {
+            flushParagraph();
+            flushList();
+            output.push(`<blockquote>${renderInlineMarkdown(quote[1])}</blockquote>`);
+            continue;
+        }
+
+        const list = line.match(/^\s*([-*+] |\d+[.)] )(.+)$/);
+        if (list) {
+            flushParagraph();
+            const nextListType = /^\d/.test(list[1]) ? "ol" : "ul";
+            if (listType && listType !== nextListType) {
+                flushList();
+            }
+            listType = nextListType;
+            listItems.push(list[2]);
+            continue;
+        }
+
+        flushList();
+        paragraph.push(line);
+    }
+
+    if (codeLines) {
+        output.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+    }
+    flushParagraph();
+    flushList();
+    return output.join("");
+}
+
+function parseTableAt(lines, startIndex) {
+    if (startIndex + 1 >= lines.length) {
+        return null;
+    }
+
+    const headers = splitTableCells(lines[startIndex]);
+    const separator = splitTableCells(lines[startIndex + 1]);
+    if (headers.length < 2 || separator.length < 2
+        || !separator.every(cell => /^:?-{3,}:?$/.test(cell))) {
+        return null;
+    }
+
+    const alignments = headers.map((_, column) => {
+        const marker = separator[column] ?? "---";
+        if (marker.startsWith(":") && marker.endsWith(":")) {
+            return "center";
+        }
+        if (marker.endsWith(":")) {
+            return "right";
+        }
+        return "left";
+    });
+
+    const rows = [];
+    let nextIndex = startIndex + 2;
+    while (nextIndex < lines.length && !/^\s*$/.test(lines[nextIndex])) {
+        const cells = splitTableCells(lines[nextIndex]);
+        if (cells.length < 2) {
+            break;
+        }
+        rows.push(headers.map((_, column) => cells[column] ?? ""));
+        nextIndex += 1;
+    }
+
+    const headerHtml = headers.map((cell, column) =>
+        `<th class="align-${alignments[column]}">${renderInlineMarkdown(cell)}</th>`
+    ).join("");
+    const bodyHtml = rows.map(row =>
+        `<tr>${row.map((cell, column) =>
+            `<td class="align-${alignments[column]}">${renderInlineMarkdown(cell)}</td>`
+        ).join("")}</tr>`
+    ).join("");
+
+    return {
+        html: `<div class="table-wrap"><table><thead><tr>${headerHtml}</tr></thead>`
+            + `<tbody>${bodyHtml}</tbody></table></div>`,
+        nextIndex
+    };
+}
+
+function splitTableCells(line) {
+    let source = String(line).trim();
+    if (source.startsWith("|")) {
+        source = source.slice(1);
+    }
+    if (source.endsWith("|") && !source.endsWith("\\|")) {
+        source = source.slice(0, -1);
+    }
+
+    const cells = [];
+    let cell = "";
+    for (let index = 0; index < source.length; index += 1) {
+        const character = source[index];
+        if (character === "\\" && source[index + 1] === "|") {
+            cell += "|";
+            index += 1;
+        } else if (character === "|") {
+            cells.push(cell.trim());
+            cell = "";
+        } else {
+            cell += character;
+        }
+    }
+    cells.push(cell.trim());
+    return cells;
+}
+
+function renderHeading(value) {
+    const marker = String(value).match(/^\s*(🔹|💡|⚠️|⚠|✅|📌|🔍|🌟)\s*/);
+    if (!marker) {
+        return renderInlineMarkdown(value);
+    }
+
+    const title = String(value).slice(marker[0].length);
+    return `<span class="heading-marker" aria-hidden="true">${renderEmojiFallback(escapeHtml(marker[1]))}</span>`
+        + `<span class="heading-title">${renderInlineMarkdown(title)}</span>`;
+}
+
+function renderInlineMarkdown(value) {
+    const tokens = [];
+    const protect = html => {
+        const token = `\u0000${tokens.length}\u0000`;
+        tokens.push(html);
+        return token;
+    };
+
+    let result = escapeHtml(value);
+    result = result.replace(/`([^`\n]+)`/g, (_, code) => protect(`<code>${code}</code>`));
+    result = result.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+        (_, alt, url) => protect(`<img src="${safeUrl(url)}" alt="${alt}">`));
+    result = result.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+        (_, label, url) => protect(`<a href="${safeUrl(url)}" target="_blank" rel="noreferrer noopener">${label}</a>`));
+    result = result.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    result = result.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
+    result = result.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+    result = result.replace(/_([^_\n]+)_/g, "<em>$1</em>");
+    result = result.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+    result = renderEmojiFallback(result);
+
+    return result.replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)]);
+}
+
+function renderEmojiFallback(value) {
+    return EMOJI_FALLBACKS.reduce((result, item) => {
+        const escapedEmoji = escapeHtml(item.emoji);
+        const icon = `<span class="emoji-fallback emoji-${item.className}" role="img" aria-label="${item.label}">${item.symbol}</span>`;
+        return result.split(escapedEmoji).join(icon);
+    }, value);
+}
+
+function safeUrl(url) {
+    const normalized = String(url).replaceAll("&amp;", "&").trim();
+    return /^(https?:|mailto:)/i.test(normalized) ? escapeHtml(normalized) : "#";
+}
+
+function loadSidebarWidth() {
+    try {
+        const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+        if (saved === null) {
+            return null;
+        }
+        const width = Number(saved);
+        if (Number.isFinite(width)) {
+            return clampSidebarWidth(width);
+        }
+    } catch {
+        // 使用 CSS 默认宽度。
+    }
+    return null;
+}
+
+function clampSidebarWidth(width) {
+    const requestedWidth = Number.isFinite(width) ? width : 292;
+    const viewportLimit = Math.max(SIDEBAR_MIN_WIDTH, Math.floor(window.innerWidth * 0.45));
+    return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, viewportLimit, requestedWidth)));
+}
+
+function setSidebarWidth(width, persist = true) {
+    if (window.innerWidth <= 780) {
+        return;
+    }
+    const nextWidth = clampSidebarWidth(width);
+    document.documentElement.style.setProperty("--sidebar-width", `${nextWidth}px`);
+    elements.sidebarResizer.setAttribute("aria-valuemin", String(SIDEBAR_MIN_WIDTH));
+    elements.sidebarResizer.setAttribute("aria-valuemax", String(Math.min(SIDEBAR_MAX_WIDTH, Math.floor(window.innerWidth * 0.45))));
+    elements.sidebarResizer.setAttribute("aria-valuenow", String(nextWidth));
+    if (persist) {
+        try {
+            localStorage.setItem(SIDEBAR_WIDTH_KEY, String(nextWidth));
+        } catch {
+            // localStorage 不可用时仍保留当前页面宽度。
+        }
+    }
+}
+
+function startSidebarResize(event) {
+    if (window.innerWidth <= 780 || event.button !== 0) {
+        return;
+    }
+    event.preventDefault();
+    sidebarResizeState = {
+        startX: event.clientX,
+        startWidth: elements.sidebar.getBoundingClientRect().width
+    };
+    document.body.classList.add("is-resizing");
+    elements.sidebarResizer.setPointerCapture?.(event.pointerId);
+}
+
+function moveSidebarResize(event) {
+    if (!sidebarResizeState) {
+        return;
+    }
+    setSidebarWidth(sidebarResizeState.startWidth + event.clientX - sidebarResizeState.startX, false);
+}
+
+function finishSidebarResize() {
+    if (!sidebarResizeState) {
+        return;
+    }
+    sidebarResizeState = null;
+    document.body.classList.remove("is-resizing");
+    const width = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"));
+    if (Number.isFinite(width)) {
+        setSidebarWidth(width);
+    }
+}
+
+function adjustSidebarWidth(delta) {
+    const width = elements.sidebar.getBoundingClientRect().width;
+    setSidebarWidth(width + delta);
+}
+
 elements.form.addEventListener("submit", event => {
     event.preventDefault();
     sendMessage(elements.input.value);
@@ -446,6 +908,34 @@ elements.clearHistoryButton.addEventListener("click", clearHistory);
 elements.menuButton.addEventListener("click", openSidebar);
 elements.sidebarClose.addEventListener("click", closeSidebar);
 elements.sidebarBackdrop.addEventListener("click", closeSidebar);
+elements.sidebarResizer.addEventListener("pointerdown", startSidebarResize);
+window.addEventListener("pointermove", moveSidebarResize);
+window.addEventListener("pointerup", finishSidebarResize);
+window.addEventListener("pointercancel", finishSidebarResize);
+elements.sidebarResizer.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        adjustSidebarWidth(-16);
+    } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        adjustSidebarWidth(16);
+    } else if (event.key === "Home") {
+        event.preventDefault();
+        setSidebarWidth(SIDEBAR_MIN_WIDTH);
+    } else if (event.key === "End") {
+        event.preventDefault();
+        setSidebarWidth(SIDEBAR_MAX_WIDTH);
+    }
+});
+window.addEventListener("resize", () => {
+    if (window.innerWidth > 780) {
+        const currentWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-width"));
+        setSidebarWidth(Number.isFinite(currentWidth) ? currentWidth : SIDEBAR_MIN_WIDTH);
+    }
+});
+
+const savedSidebarWidth = loadSidebarWidth();
+setSidebarWidth(savedSidebarWidth ?? 292, false);
 
 render();
 initialize();

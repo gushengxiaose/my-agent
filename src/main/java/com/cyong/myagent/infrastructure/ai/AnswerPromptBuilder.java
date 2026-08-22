@@ -18,6 +18,10 @@ public class AnswerPromptBuilder {
                 3. 不要编造题库中不存在的知识点、题号、引用或案例。
                 4. 不要扩展到和上下文无关的主题。
                 5. 回答必须使用中文，风格要适合 Java 面试复述。
+                6. 如果用户要求“给出一道题”“出一道题”或“考我一道题”，不要自行设计代码题，只能从上下文中的 Title 选择一道题，不能自行创作或改写题目。
+                7. 这类出题请求必须是正常面试中的知识点问题，例如“Java 中 HashMap 的底层原理是什么？”“String、StringBuilder 和 StringBuffer 有什么区别？”
+                   禁止输出代码块、让用户分析代码输出、手写代码题或通过代码考察语法细节；输出题目后等待用户作答。
+                8. 用户要求出题并给出答案时，也必须围绕上下文 Title 的知识点回答，不能把题目改造成代码题。
 
                 回答固定使用以下结构：
                 1. 核心结论
@@ -44,7 +48,7 @@ public class AnswerPromptBuilder {
         StringBuilder context = new StringBuilder();
 
         for (InterviewQuestion question : questions) {
-            context.append("Question ID: ")
+            context.append("Knowledge ID: ")
                     .append(question.id())
                     .append('\n');
             context.append("Title: ")
@@ -55,6 +59,9 @@ public class AnswerPromptBuilder {
                     .append('\n');
             context.append("Tags: ")
                     .append(String.join(", ", question.tags()))
+                    .append('\n');
+            context.append("AI generated: ")
+                    .append(question.aiGenerated())
                     .append('\n');
             context.append("Short answer: ")
                     .append(question.shortAnswer())

@@ -24,7 +24,7 @@ class QuestionControllerTest {
     void shouldReturnAllQuestions() throws Exception {
         mockMvc.perform(get("/api/questions"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(20)));
+                .andExpect(jsonPath("$", hasSize(107)));
     }
 
     @Test
@@ -37,14 +37,14 @@ class QuestionControllerTest {
 
     @Test
     void shouldReturnQuestionById() throws Exception {
-        mockMvc.perform(get("/api/questions/1"))
+        mockMvc.perform(get("/api/questions/java-collection-1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(1));
+                .andExpect(jsonPath("$.id").value("java-collection-1"));
     }
 
     @Test
     void shouldReturnNotFoundWhenQuestionIdDoesNotExist() throws Exception {
-        mockMvc.perform(get("/api/questions/999"))
+        mockMvc.perform(get("/api/questions/unknown-999"))
                 .andExpect(status().isNotFound());
     }
 }

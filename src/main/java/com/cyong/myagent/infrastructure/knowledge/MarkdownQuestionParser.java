@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Locale;
 
 public final class MarkdownQuestionParser {
     private static final Pattern QUESTION_HEADER =
@@ -15,6 +16,11 @@ public final class MarkdownQuestionParser {
     private MarkdownQuestionParser() {}
 
     public static List<InterviewQuestion> parse(String markdown) {
+        return parse("legacy", markdown);
+    }
+
+    public static List<InterviewQuestion> parse(String sourceFile, String markdown) {
+        String sourceKey = sourceKey(sourceFile);
         List<InterviewQuestion> questions = new ArrayList<>();
         QuestionBuilder current = null;
         Section section = Section.NONE;
@@ -32,10 +38,10 @@ public final class MarkdownQuestionParser {
                 if(!matcher.matches()){
                     throw new IllegalArgumentException("无法解析题目标题: " + line);
                 }
-                long id = Long.parseLong(matcher.group(1));
+                int displayOrder = Integer.parseInt(matcher.group(1));
                 String title = matcher.group(2).trim();
 
-                current = new QuestionBuilder(id, title);
+                current = new QuestionBuilder(sourceKey, displayOrder, title);
                 section = Section.NONE;
                 continue;
             }
@@ -71,6 +77,8 @@ public final class MarkdownQuestionParser {
        int separatorIndex = line.indexOf('：');
        if(separatorIndex < 0) {
            separatorIndex = line.indexOf(':');
+       }
+       if (separatorIndex < 0) {
            return;
        }
        String key = line.substring(0, separatorIndex).trim();
@@ -84,6 +92,25 @@ public final class MarkdownQuestionParser {
                 // 暂时忽略未知字段
             }
         }
+    }
+
+    private static String sourceKey(String sourceFile) {
+        String fileName = sourceFile == null ? "knowledge" : sourceFile.trim();
+        int slash = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
+        if (slash >= 0) {
+            fileName = fileName.substring(slash + 1);
+        }
+        if (fileName.toLowerCase(Locale.ROOT).endsWith(".md")) {
+            fileName = fileName.substring(0, fileName.length() - 3);
+        }
+        String normalized = fileName
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-|-$", "");
+        if (normalized.isBlank()) {
+            throw new IllegalArgumentException("无法从文件名生成知识库 ID: " + sourceFile);
+        }
+        return normalized;
     }
     private static List<String> splitList(String value) {
         if (value == null || value.isBlank()) {
@@ -104,7 +131,8 @@ public final class MarkdownQuestionParser {
 
     private static class QuestionBuilder {
 
-        private final long id;
+        private final String sourceFile;
+        private final int displayOrder;
         private final String title;
 
         private String category = "";
@@ -115,8 +143,9 @@ public final class MarkdownQuestionParser {
         private final StringBuilder shortAnswer = new StringBuilder();
         private final StringBuilder detailedAnswer = new StringBuilder();
 
-        private QuestionBuilder(long id, String title) {
-            this.id = id;
+        private QuestionBuilder(String sourceFile, int displayOrder, String title) {
+            this.sourceFile = sourceFile;
+            this.displayOrder = displayOrder;
             this.title = title;
         }
 
@@ -140,7 +169,9 @@ public final class MarkdownQuestionParser {
 
         private InterviewQuestion build() {
             return new InterviewQuestion(
-                    id,
+                    sourceFile + "-" + displayOrder,
+                    displayOrder,
+                    sourceFile,
                     title,
                     category,
                     difficulty,

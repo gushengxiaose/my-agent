@@ -11,7 +11,8 @@ public record ConversationMessageResponse(
         String role,
         String content,
         List<QuestionReference> references,
-        Instant createdAt
+        Instant createdAt,
+        boolean aiGenerated
 ) {
     public static ConversationMessageResponse from(ConversationMessage message) {
         return new ConversationMessageResponse(
@@ -19,7 +20,8 @@ public record ConversationMessageResponse(
                 message.role(),
                 message.content(),
                 message.references(),
-                message.createdAt()
+                message.createdAt(),
+                message.aiGenerated()
         );
     }
 }

@@ -15,8 +15,15 @@ spring:
       chat:
         options:
           model: qwen-plus
+    vectorstore:
+      type: qdrant
+      qdrant:
+        host: 127.0.0.1
+        port: 6334
+        collection-name: my-agent-knowledge
+        initialize-schema: true
   datasource:
-    url: jdbc:mysql://localhost:3306/my_agent?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://localhost:3306/my_agent?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci
     username: root
     password: "REPLACE_WITH_MYSQL_PASSWORD"
     driver-class-name: com.mysql.cj.jdbc.Driver

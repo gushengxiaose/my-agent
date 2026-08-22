@@ -4,7 +4,9 @@ import com.cyong.myagent.domain.InterviewQuestion;
 import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.UUID;
 
 @Component
 public class InterviewQuestionDocumentMapper {
@@ -24,14 +26,18 @@ public class InterviewQuestionDocumentMapper {
                         question.detailedAnswer()
         );
         return Document.builder()
-                .id(String.valueOf(question.id()))
+                .id(UUID.nameUUIDFromBytes(question.id().getBytes(StandardCharsets.UTF_8)).toString())
                 .text(text)
                 .metadata(Map.of(
+                        "knowledgeId", question.id(),
                         "question", question.id(),
+                        "displayOrder", question.displayOrder(),
+                        "sourceFile", question.sourceFile(),
                         "title", question.title(),
                         "category", question.category(),
                         "tags", String.join(",", question.tags()),
-                        "keywords", String.join(",", question.keywords())
+                        "keywords", String.join(",", question.keywords()),
+                        "aiGenerated", question.aiGenerated()
                 ))
                 .build();
     }

@@ -19,6 +19,9 @@ class AnswerPromptBuilderTest {
         assertTrue(prompt.contains("本地题库上下文"));
         assertTrue(prompt.contains("不要编造"));
         assertTrue(prompt.contains("当前知识库没有足够信息"));
+        assertTrue(prompt.contains("不要自行设计代码题"));
+        assertTrue(prompt.contains("知识点问题"));
+        assertTrue(prompt.contains("禁止输出代码块"));
     }
 
     @Test
@@ -51,7 +54,7 @@ class AnswerPromptBuilderTest {
 
         assertTrue(prompt.contains("HashMap 的底层结构是什么？"));
         assertTrue(prompt.contains("本地题库上下文"));
-        assertTrue(prompt.contains("Question ID: 1"));
+        assertTrue(prompt.contains("Knowledge ID: 1"));
         assertTrue(prompt.contains("HashMap 的底层实现原理是什么？"));
         assertTrue(prompt.contains("Java 集合"));
         assertTrue(prompt.contains("数组"));
