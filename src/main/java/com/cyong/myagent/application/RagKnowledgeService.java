@@ -27,14 +27,29 @@ import java.util.Optional;
 public class RagKnowledgeService {
 
     private static final Logger log = LoggerFactory.getLogger(RagKnowledgeService.class);
-    private static final int CANDIDATE_TOP_K = 8;
+    // Oversample before lexical reranking so a semantically related topic
+    // cannot occupy the entire candidate pool and hide an exact title match.
+    private static final int CANDIDATE_TOP_K = 20;
     private static final int RESULT_LIMIT = 3;
+    private static final int LEXICAL_CANDIDATE_MIN_SCORE = 80;
     private static final int EMBEDDING_BATCH_SIZE = 10;
     private static final int QDRANT_SCROLL_PAGE_SIZE = 100;
     private static final int QDRANT_DELETE_BATCH_SIZE = 100;
     private static final long QDRANT_OPERATION_TIMEOUT_SECONDS = 30;
     private static final double SIMILARITY_THRESHOLD = 0.5;
     private static final Pattern TECH_TERM_PATTERN = Pattern.compile("[a-z0-9+#.]{2,}");
+    private static final List<String> SUPPORTED_DOMAIN_TERMS = List.of(
+            "java", "jvm", "spring", "spring boot", "springboot", "mysql", "redis",
+            "分布式", "微服务", "设计模式", "单例", "工厂模式", "观察者模式", "策略模式",
+            "hashmap", "concurrenthashmap", "arraylist", "linkedlist", "stringbuilder",
+            "stringbuffer", "线程池", "juc", "synchronized", "reentrantlock", "volatile",
+            "threadlocal", "垃圾回收", "内存区域", "类加载", "事务隔离", "mvcc", "索引",
+            "缓存击穿", "缓存穿透", "缓存雪崩", "消息队列", "分布式锁", "限流", "秒杀"
+    );
+    private static final List<String> UNSUPPORTED_DOMAIN_TERMS = List.of(
+            "操作系统", "linux", "unix", "python", "golang", "go语言", "c++", "javascript",
+            "typescript", "前端", "html", "css"
+    );
 
     private final QuestionRepository questionRepository;
     private final InterviewQuestionDocumentMapper documentMapper;
@@ -162,7 +177,15 @@ public class RagKnowledgeService {
                 .topK(CANDIDATE_TOP_K)
                 .similarityThreshold(SIMILARITY_THRESHOLD)
                 .build();
-        List<Document> candidates = vectorStore.similaritySearch(request);
+        List<Document> vectorCandidates = vectorStore.similaritySearch(request);
+        Map<String, Document> candidateMap = new LinkedHashMap<>();
+        vectorCandidates.forEach(document -> candidateMap.put(documentKey(document), document));
+        questionRepository.findAll().stream()
+                .map(documentMapper::toDocument)
+                .filter(document -> calculateLexicalScore(query, document) >= LEXICAL_CANDIDATE_MIN_SCORE)
+                .forEach(document -> candidateMap.putIfAbsent(documentKey(document), document));
+
+        List<Document> candidates = new ArrayList<>(candidateMap.values());
         int maxLexicalScore = candidates.stream()
                 .mapToInt(document -> calculateLexicalScore(query, document))
                 .max()
@@ -179,6 +202,11 @@ public class RagKnowledgeService {
                 .toList();
     }
 
+    private String documentKey(Document document) {
+        Object knowledgeId = document.getMetadata().get("knowledgeId");
+        return knowledgeId == null ? document.getId() : String.valueOf(knowledgeId);
+    }
+
     private int calculateLexicalScore(String query, Document document) {
         String title = metadataValue(document, "title");
         String tags = metadataValue(document, "tags");
@@ -187,7 +215,9 @@ public class RagKnowledgeService {
         String text = normalize(document.getText());
 
         int score = 0;
-        for (String term : extractQueryTerms(query)) {
+        Set<String> queryTerms = new LinkedHashSet<>(extractQueryTerms(query));
+        addMatchingMetadataTerms(queryTerms, query, document);
+        for (String term : queryTerms) {
             if (term.isBlank()) {
                 continue;
             }
@@ -205,6 +235,20 @@ public class RagKnowledgeService {
             }
         }
         return score;
+    }
+
+    private void addMatchingMetadataTerms(Set<String> queryTerms, String query, Document document) {
+        String normalizedQuery = normalize(query);
+        for (String field : List.of("title", "tags", "keywords", "category")) {
+            Object rawValue = document.getMetadata().get(field);
+            String value = rawValue == null ? "" : String.valueOf(rawValue);
+            for (String term : value.split("[,，]")) {
+                String normalizedTerm = normalize(term);
+                if (normalizedTerm.length() >= 2 && normalizedQuery.contains(normalizedTerm)) {
+                    queryTerms.add(normalizedTerm);
+                }
+            }
+        }
     }
 
     private List<String> extractQueryTerms(String query) {
@@ -304,6 +348,22 @@ public class RagKnowledgeService {
 
     private boolean isProbablyInsideKnowledgeBase(String query) {
         String normalizedQuery = normalize(query);
+
+        boolean hasSupportedDomain = SUPPORTED_DOMAIN_TERMS.stream()
+                .map(this::normalize)
+                .anyMatch(normalizedQuery::contains);
+        boolean hasUnsupportedDomain = UNSUPPORTED_DOMAIN_TERMS.stream()
+                .map(this::normalize)
+                .anyMatch(normalizedQuery::contains);
+
+        // A foreign domain must not be admitted just because it shares generic
+        // words such as "thread" or "lock" with a Java interview question.
+        if (hasUnsupportedDomain && !hasSupportedDomain) {
+            return false;
+        }
+        if (hasSupportedDomain) {
+            return true;
+        }
 
         return questionRepository.findAll()
                 .stream()

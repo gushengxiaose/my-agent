@@ -33,9 +33,12 @@ public class TestAiConfiguration {
     private static final class DeterministicEmbeddingModel implements EmbeddingModel {
 
         private static final List<String> TOPICS = List.of(
-                "concurrenthashmap", "hashmap", "线程池", "synchronized",
-                "threadlocal", "volatile", "垃圾回收", "jvm",
-                "spring", "redis", "mysql", "索引", "事务", "集合", "锁"
+                "concurrenthashmap", "hashmap", "arraylist", "linkedlist",
+                "stringbuilder", "stringbuffer", "string", "线程池", "synchronized",
+                "reentrantlock", "threadlocal", "volatile", "垃圾回收", "jvm",
+                "spring boot", "springboot", "自动配置", "spring", "redis", "mysql",
+                "缓存击穿", "缓存穿透", "缓存雪崩", "索引", "事务隔离", "事务",
+                "集合", "单例", "设计模式", "分布式", "消息队列", "锁"
         );
 
         @Override
@@ -59,13 +62,16 @@ public class TestAiConfiguration {
         private float[] vectorize(String text) {
             String normalized = text == null ? "" : text.toLowerCase(Locale.ROOT);
             float[] vector = new float[dimensions()];
+            boolean matched = false;
             for (int index = 0; index < TOPICS.size(); index++) {
                 if (normalized.contains(TOPICS.get(index))) {
                     vector[index] = 1.0f;
-                    return vector;
+                    matched = true;
                 }
             }
-            vector[TOPICS.size()] = 1.0f;
+            if (!matched) {
+                vector[TOPICS.size()] = 1.0f;
+            }
             return vector;
         }
     }
