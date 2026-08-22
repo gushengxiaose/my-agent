@@ -118,6 +118,28 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 .\mvnw.cmd test
 ```
 
+## Agent Harness 运行追踪
+
+持久化会话的每次聊天都会生成唯一的 `runId`。运行记录用于回答“这次请求经过了哪些步骤、每一步是否成功、耗时多久”，便于排查模型调用、工具调用和知识保存问题。
+
+运行记录保存在 MySQL 的两张表中：
+
+- `agent_runs`：记录一次完整 Agent 运行的输入、模式、状态、耗时和错误信息。
+- `agent_run_steps`：记录本次运行中的每个工具、模型或知识库步骤，按 `sequence_no` 保持执行顺序。
+
+Java 面试场景的一次典型运行可能包含以下步骤：
+
+1. `interview_question`：检索本地 Java 题库。
+2. `qwen_chat_fallback`：题库未命中时调用千问生成回答。
+3. `save_ai_generated_knowledge`：保存 AI 生成的题目和答案，供后续知识库同步。
+
+可以通过 Swagger 调试 Harness 接口：
+
+- `GET /api/agent/tools`：查看当前注册的工具及其用途。
+- `GET /api/agent/runs/{runId}`：查看一次聊天的完整运行详情。
+
+聊天接口返回的 `runId` 就是运行详情接口需要的参数。运行追踪写入失败不会阻断正常对话，但生产环境应通过日志和监控及时发现数据库写入问题。
+
 ## 项目结构
 
 ```text

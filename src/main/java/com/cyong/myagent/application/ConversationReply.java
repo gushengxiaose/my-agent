@@ -3,6 +3,7 @@ package com.cyong.myagent.application;
 import java.util.List;
 
 public record ConversationReply(
+        String runId,
         String answer,
         List<QuestionReference> references,
         boolean aiGenerated
@@ -12,6 +13,10 @@ public record ConversationReply(
     }
 
     public ConversationReply(String answer, List<QuestionReference> references) {
-        this(answer, references, false);
+        this(null, answer, references, false);
+    }
+
+    public ConversationReply(String answer, List<QuestionReference> references, boolean aiGenerated) {
+        this(null, answer, references, aiGenerated);
     }
 }

@@ -24,6 +24,8 @@ public class ConversationService {
     private final AskQuestionService askQuestionService;
     private final QwenChatService qwenChatService;
     private final GeneratedKnowledgeService generatedKnowledgeService;
+    private final AgentToolRegistry agentToolRegistry;
+    private final AgentRunService agentRunService;
     private final Clock clock;
 
     @Autowired
@@ -31,9 +33,11 @@ public class ConversationService {
                                RecentConversationMemory recentConversationMemory,
                                AskQuestionService askQuestionService,
                                QwenChatService qwenChatService,
-                               GeneratedKnowledgeService generatedKnowledgeService) {
+                               GeneratedKnowledgeService generatedKnowledgeService,
+                               AgentToolRegistry agentToolRegistry,
+                               AgentRunService agentRunService) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                generatedKnowledgeService, Clock.systemUTC());
+                generatedKnowledgeService, agentToolRegistry, agentRunService, Clock.systemUTC());
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -41,7 +45,8 @@ public class ConversationService {
                         AskQuestionService askQuestionService,
                         QwenChatService qwenChatService,
                         Clock clock) {
-        this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService, null, clock);
+        this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
+                null, null, null, clock);
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -50,11 +55,25 @@ public class ConversationService {
                         QwenChatService qwenChatService,
                         GeneratedKnowledgeService generatedKnowledgeService,
                         Clock clock) {
+        this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
+                generatedKnowledgeService, null, null, clock);
+    }
+
+    ConversationService(ConversationRepository conversationRepository,
+                        RecentConversationMemory recentConversationMemory,
+                        AskQuestionService askQuestionService,
+                        QwenChatService qwenChatService,
+                        GeneratedKnowledgeService generatedKnowledgeService,
+                        AgentToolRegistry agentToolRegistry,
+                        AgentRunService agentRunService,
+                        Clock clock) {
         this.conversationRepository = conversationRepository;
         this.recentConversationMemory = recentConversationMemory;
         this.askQuestionService = askQuestionService;
         this.qwenChatService = qwenChatService;
         this.generatedKnowledgeService = generatedKnowledgeService;
+        this.agentToolRegistry = agentToolRegistry;
+        this.agentRunService = agentRunService;
         this.clock = clock;
     }
 
@@ -97,7 +116,22 @@ public class ConversationService {
         Conversation conversation = findById(conversationId);
         String normalizedMessage = message.trim();
         List<ConversationMessage> history = loadRecentHistory(conversationId);
-        ConversationReply reply = generateReply(conversation.mode(), normalizedMessage, history);
+        AgentRunContext run = agentRunService == null
+                ? null
+                : agentRunService.start(conversationId, conversation.mode().value(), normalizedMessage);
+
+        ConversationReply reply;
+        try {
+            reply = generateReply(conversation.mode(), normalizedMessage, history, run);
+            if (agentRunService != null) {
+                agentRunService.succeed(run);
+            }
+        } catch (RuntimeException exception) {
+            if (agentRunService != null) {
+                agentRunService.fail(run, "AGENT_EXECUTION_FAILED", exception.getMessage());
+            }
+            throw exception;
+        }
 
         Instant userCreatedAt = clock.instant();
         Instant assistantCreatedAt = userCreatedAt.plusMillis(1);
@@ -111,7 +145,8 @@ public class ConversationService {
 
         conversationRepository.appendExchange(conversationId, userMessage, assistantMessage);
         recentConversationMemory.append(conversationId, List.of(userMessage, assistantMessage));
-        return reply;
+        return new ConversationReply(run == null ? null : run.runId(),
+                reply.answer(), reply.references(), reply.aiGenerated());
     }
 
     public void delete(String conversationId) {
@@ -146,22 +181,48 @@ public class ConversationService {
 
     private ConversationReply generateReply(ConversationMode mode,
                                             String message,
-                                            List<ConversationMessage> history) {
+                                            List<ConversationMessage> history,
+                                            AgentRunContext run) {
         if (mode == ConversationMode.GENERAL) {
-            return new ConversationReply(qwenChatService.chat(message, history), List.of(), true);
+            String answer = executeStep(run, "model", "qwen_chat",
+                    () -> qwenChatService.chat(message, history));
+            return new ConversationReply(answer, List.of(), true);
         }
 
-        ChatAnswer knowledgeAnswer = askQuestionService.ask(message);
+        ChatAnswer knowledgeAnswer;
+        if (agentToolRegistry == null) {
+            knowledgeAnswer = executeStep(run, "tool", "interview_question",
+                    () -> askQuestionService.ask(message));
+        } else {
+            AgentToolResult toolResult = executeStep(run, "tool", "interview_question",
+                    () -> agentToolRegistry.execute("interview_question", new AgentToolRequest(message)));
+            if (!toolResult.success() || !(toolResult.data() instanceof ChatAnswer answer)) {
+                throw new IllegalStateException(toolResult.message());
+            }
+            knowledgeAnswer = answer;
+        }
         if (!knowledgeAnswer.references().isEmpty()) {
             return new ConversationReply(knowledgeAnswer.answer(), knowledgeAnswer.references());
         }
-        String generatedAnswer = qwenChatService.chat(message, history);
+        String generatedAnswer = executeStep(run, "model", "qwen_chat_fallback",
+                () -> qwenChatService.chat(message, history));
         try {
-            generatedKnowledgeService.save(message, generatedAnswer);
+            executeStep(run, "knowledge", "save_ai_generated_knowledge",
+                    () -> generatedKnowledgeService.save(message, generatedAnswer));
         } catch (RuntimeException exception) {
             log.warn("AI 生成内容写入知识库失败，不影响本次回答: {}", exception.getMessage());
         }
         return new ConversationReply(generatedAnswer, List.of(), true);
+    }
+
+    private <T> T executeStep(AgentRunContext run,
+                              String type,
+                              String name,
+                              java.util.function.Supplier<T> action) {
+        if (agentRunService == null) {
+            return action.get();
+        }
+        return agentRunService.executeStep(run, type, name, action);
     }
 
     private String normalizeTitle(String title) {
