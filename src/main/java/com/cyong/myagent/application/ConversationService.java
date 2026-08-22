@@ -25,6 +25,7 @@ public class ConversationService {
     private final QwenChatService qwenChatService;
     private final GeneratedKnowledgeService generatedKnowledgeService;
     private final AgentToolRegistry agentToolRegistry;
+    private final AgentRouter agentRouter;
     private final AgentRunService agentRunService;
     private final Clock clock;
 
@@ -35,9 +36,10 @@ public class ConversationService {
                                QwenChatService qwenChatService,
                                GeneratedKnowledgeService generatedKnowledgeService,
                                AgentToolRegistry agentToolRegistry,
-                               AgentRunService agentRunService) {
+                               AgentRunService agentRunService,
+                               AgentRouter agentRouter) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                generatedKnowledgeService, agentToolRegistry, agentRunService, Clock.systemUTC());
+                generatedKnowledgeService, agentToolRegistry, agentRunService, agentRouter, Clock.systemUTC());
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -46,7 +48,7 @@ public class ConversationService {
                         QwenChatService qwenChatService,
                         Clock clock) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                null, null, null, clock);
+                null, null, null, null, clock);
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -56,7 +58,7 @@ public class ConversationService {
                         GeneratedKnowledgeService generatedKnowledgeService,
                         Clock clock) {
         this(conversationRepository, recentConversationMemory, askQuestionService, qwenChatService,
-                generatedKnowledgeService, null, null, clock);
+                generatedKnowledgeService, null, null, null, clock);
     }
 
     ConversationService(ConversationRepository conversationRepository,
@@ -66,6 +68,7 @@ public class ConversationService {
                         GeneratedKnowledgeService generatedKnowledgeService,
                         AgentToolRegistry agentToolRegistry,
                         AgentRunService agentRunService,
+                        AgentRouter agentRouter,
                         Clock clock) {
         this.conversationRepository = conversationRepository;
         this.recentConversationMemory = recentConversationMemory;
@@ -73,6 +76,7 @@ public class ConversationService {
         this.qwenChatService = qwenChatService;
         this.generatedKnowledgeService = generatedKnowledgeService;
         this.agentToolRegistry = agentToolRegistry;
+        this.agentRouter = agentRouter;
         this.agentRunService = agentRunService;
         this.clock = clock;
     }
@@ -184,9 +188,27 @@ public class ConversationService {
                                             List<ConversationMessage> history,
                                             AgentRunContext run) {
         if (mode == ConversationMode.GENERAL) {
+            ConversationReply routedReply = tryToolRoute(mode, message, run);
+            if (routedReply != null) {
+                if (routedReply.aiGenerated() && routedReply.references().isEmpty()) {
+                    String answer = executeStep(run, "model", "qwen_chat",
+                            () -> qwenChatService.chat(message, history));
+                    return new ConversationReply(answer, List.of(), true);
+                }
+                return routedReply;
+            }
             String answer = executeStep(run, "model", "qwen_chat",
                     () -> qwenChatService.chat(message, history));
             return new ConversationReply(answer, List.of(), true);
+        }
+
+        ConversationReply routedReply = tryToolRoute(mode, message, run);
+        if (routedReply != null && routedReply.references().isEmpty()
+                && routedReply.aiGenerated()) {
+            return fallbackToQwen(message, history, run);
+        }
+        if (routedReply != null) {
+            return routedReply;
         }
 
         ChatAnswer knowledgeAnswer;
@@ -204,13 +226,47 @@ public class ConversationService {
         if (!knowledgeAnswer.references().isEmpty()) {
             return new ConversationReply(knowledgeAnswer.answer(), knowledgeAnswer.references());
         }
+        return fallbackToQwen(message, history, run);
+    }
+
+    private ConversationReply tryToolRoute(ConversationMode mode,
+                                            String message,
+                                           AgentRunContext run) {
+        if (agentRouter == null) {
+            return null;
+        }
+
+        AgentRoute route = agentRouter.route(message, mode);
+        if (!route.handled()) {
+            return null;
+        }
+
+        AgentToolResult result = executeStep(run, "tool", route.toolName(),
+                () -> agentRouter.execute(route, new AgentToolRequest(message)));
+        if (!result.success()) {
+            throw new IllegalStateException(result.message());
+        }
+        if (result.data() instanceof ChatAnswer answer) {
+            if (!answer.references().isEmpty()) {
+                return new ConversationReply(answer.answer(), answer.references());
+            }
+            return new ConversationReply(answer.answer(), List.of(), true);
+        }
+        return new ConversationReply(String.valueOf(result.data()), List.of());
+    }
+
+    private ConversationReply fallbackToQwen(String message,
+                                              List<ConversationMessage> history,
+                                              AgentRunContext run) {
         String generatedAnswer = executeStep(run, "model", "qwen_chat_fallback",
                 () -> qwenChatService.chat(message, history));
-        try {
-            executeStep(run, "knowledge", "save_ai_generated_knowledge",
-                    () -> generatedKnowledgeService.save(message, generatedAnswer));
-        } catch (RuntimeException exception) {
-            log.warn("AI 生成内容写入知识库失败，不影响本次回答: {}", exception.getMessage());
+        if (generatedKnowledgeService != null) {
+            try {
+                executeStep(run, "knowledge", "save_ai_generated_knowledge",
+                        () -> generatedKnowledgeService.save(message, generatedAnswer));
+            } catch (RuntimeException exception) {
+                log.warn("AI 生成内容写入知识库失败，不影响本次回答: {}", exception.getMessage());
+            }
         }
         return new ConversationReply(generatedAnswer, List.of(), true);
     }

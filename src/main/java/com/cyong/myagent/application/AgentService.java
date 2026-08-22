@@ -7,32 +7,26 @@ import java.util.List;
 @Service
 public class AgentService {
 
-    private final AgentIntentClassifier intentClassifier;
-    private final AskQuestionService askQuestionService;
-    private final TimeService timeService;
-    private final WeatherService weatherService;
+    private final AgentRouter agentRouter;
 
-    public AgentService(AgentIntentClassifier intentClassifier,
-                        AskQuestionService askQuestionService,
-                        TimeService timeService,
-                        WeatherService weatherService) {
-        this.intentClassifier = intentClassifier;
-        this.askQuestionService = askQuestionService;
-        this.timeService = timeService;
-        this.weatherService = weatherService;
+    public AgentService(AgentRouter agentRouter) {
+        this.agentRouter = agentRouter;
     }
 
     public AgentReply chat(String message) {
-        AgentIntent intent = intentClassifier.classify(message);
+        AgentRoute route = agentRouter.route(message);
+        if (!route.handled()) {
+            return new AgentReply(route.intent(),
+                    "我目前主要支持 Java 面试题问答、时间查询和天气查询。", List.of());
+        }
 
-        return switch (intent) {
-            case JAVA_INTERVIEW -> {
-                ChatAnswer chatAnswer = askQuestionService.ask(message);
-                yield new AgentReply(intent, chatAnswer.answer(), chatAnswer.references());
-            }
-            case TIME -> new AgentReply(intent, timeService.currentTime(), List.of());
-            case WEATHER -> new AgentReply(intent, weatherService.queryWeather(message), List.of());
-            case UNKNOWN -> new AgentReply(intent, "我目前主要支持 Java 面试题问答、时间查询和天气查询。", List.of());
-        };
+        AgentToolResult result = agentRouter.execute(route, new AgentToolRequest(message));
+        if (!result.success()) {
+            return new AgentReply(route.intent(), "暂时无法完成这次查询：" + result.message(), List.of());
+        }
+        if (result.data() instanceof ChatAnswer chatAnswer) {
+            return new AgentReply(route.intent(), chatAnswer.answer(), chatAnswer.references());
+        }
+        return new AgentReply(route.intent(), String.valueOf(result.data()), List.of());
     }
 }
