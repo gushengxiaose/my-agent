@@ -598,11 +598,12 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 
 ### 第一阶段：把 Harness 接入 CI
 
-- 添加 GitHub Actions；
-- 每次 Pull Request 执行完整测试；
-- 单独执行 `AgentEvaluationTest`；
-- 读取 JSON 报告并检查质量门禁；
-- 指标不达标时阻止合并。
+- 已添加 `.github/workflows/ci.yml`；
+- 每次推送到 `main` 或创建针对 `main` 的 Pull Request 时执行完整测试；
+- 单独执行 `AgentEvaluationTest`，由测试自身检查质量门禁；
+- 上传 `target/evaluation/agent-evaluation-report.json` 作为构建产物；
+- CI 使用 `test` profile、H2、确定性 Embedding 和 Mock 千问，不读取真实 API Key、MySQL、Redis 或 Qdrant；
+- 后续可以在保护分支中将该工作流设为合并必需检查，指标不达标时阻止合并。
 
 ### 第二阶段：完善评测和数据闭环
 
@@ -650,4 +651,3 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 - 题库和评测集版本；
 - 数据来自离线评测还是线上用户反馈；
 - 不把“有题库引用”表述成“事实准确”。
-
