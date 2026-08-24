@@ -136,6 +136,7 @@ public class ConversationService {
                     : agentRunContextHolder.execute(run,
                     () -> generateReply(conversation.mode(), normalizedMessage, history, run));
             if (agentRunService != null) {
+                agentRunService.recordQualitySignals(run, !reply.references().isEmpty(), reply.aiGenerated());
                 agentRunService.succeed(run);
             }
         } catch (RuntimeException exception) {
@@ -152,7 +153,7 @@ public class ConversationService {
         );
         ConversationMessage assistantMessage = new ConversationMessage(
                 null, conversationId, "assistant", reply.answer(), reply.references(), assistantCreatedAt,
-                reply.aiGenerated()
+                reply.aiGenerated(), run == null ? null : run.runId()
         );
 
         conversationRepository.appendExchange(conversationId, userMessage, assistantMessage);

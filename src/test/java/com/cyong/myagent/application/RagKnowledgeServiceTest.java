@@ -29,6 +29,23 @@ class RagKnowledgeServiceTest {
 
         assertTrue(result.isEmpty());
     }
+
+    @Test
+    void shouldReturnEmptyForJavaScriptDespiteJavaPrefix() {
+        var result = ragKnowledgeService.retrieveQuestion("JavaScript 的事件循环机制是什么？");
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void shouldRetrieveDistributedLockForNaturalLanguageVariant() {
+        var result = ragKnowledgeService.retrieveQuestion("分布式环境下如何实现一把锁？");
+
+        assertFalse(result.isEmpty());
+        assertTrue(result.stream()
+                .anyMatch(question -> question.id().equals("distributed-system-6")
+                        || question.id().equals("redis-5")));
+    }
     @Test
     void shouldRetrieveThreadPoolForThreadPoolQuery() {
         var result = ragKnowledgeService.retrieveQuestion("线程池的核心参数有哪些？");

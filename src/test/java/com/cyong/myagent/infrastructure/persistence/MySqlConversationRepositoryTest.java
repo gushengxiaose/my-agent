@@ -46,8 +46,12 @@ class MySqlConversationRepositoryTest {
             conversationRepository.appendExchange(
                     CONVERSATION_ID,
                     message(null, "user", "问题 " + index, userTime, List.of()),
-                    message(null, "assistant", "回答 " + index, userTime.plusSeconds(1),
-                            index == 2 ? List.of(new QuestionReference(2L, "线程池")) : List.of())
+                    index == 2
+                            ? new ConversationMessage(
+                            null, CONVERSATION_ID, "assistant", "回答 " + index,
+                            List.of(new QuestionReference(2L, "线程池")),
+                            userTime.plusSeconds(1), false, "run-persistence-test")
+                            : message(null, "assistant", "回答 " + index, userTime.plusSeconds(1), List.of())
             );
         }
 
@@ -59,6 +63,7 @@ class MySqlConversationRepositoryTest {
         assertEquals(2, recentMessages.size());
         assertEquals("回答 2", recentMessages.get(1).content());
         assertEquals(1, allMessages.get(5).references().size());
+        assertEquals("run-persistence-test", allMessages.get(5).runId());
         assertTrue(conversationRepository.findById(CONVERSATION_ID).isPresent());
 
         conversationRepository.deleteById(CONVERSATION_ID);

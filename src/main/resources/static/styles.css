@@ -589,6 +589,77 @@ body.is-resizing * {
     word-wrap: break-word;
 }
 
+.message.assistant .answer-content {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    color: #30333a;
+    background: transparent;
+    box-shadow: none;
+    font-size: 14px;
+    line-height: 1.75;
+}
+
+.message.assistant .answer-content:empty {
+    min-height: 26px;
+}
+
+.user-message-collapse {
+    max-width: 100%;
+}
+
+.user-message-collapse summary {
+    margin: 0 0 8px;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 12px;
+    user-select: none;
+}
+
+.user-message-collapse summary:hover {
+    color: var(--accent-strong);
+}
+
+.user-message-collapse .bubble {
+    margin-top: 0;
+}
+
+.message-feedback {
+    display: flex;
+    min-height: 26px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 10px;
+    color: #9297a0;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.feedback-button {
+    min-height: 25px;
+    padding: 2px 8px;
+    border: 1px solid #d8dbe0;
+    border-radius: 4px;
+    color: #686e77;
+    background: #ffffff;
+    font-size: 11px;
+}
+
+.feedback-button:hover:not(:disabled) {
+    border-color: #e7a0b0;
+    color: var(--accent-strong);
+}
+
+.feedback-button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+.feedback-result {
+    color: #6f747d;
+}
+
 /* JavaFX WebView has a smaller WebKit feature set than current browsers.
    Keep each rendered Markdown block in normal flow so a long answer cannot
    be painted on top of the following paragraph or list. */
@@ -602,6 +673,11 @@ body.is-resizing * {
     width: calc(100% - 55px);
     height: auto;
     max-width: 690px;
+}
+
+.desktop-webview .message.user .message-body {
+    width: fit-content;
+    max-width: min(690px, calc(100% - 55px));
 }
 
 .desktop-webview .message,
@@ -855,6 +931,22 @@ body.is-resizing * {
     color: #ffffff;
     background: var(--user-bubble);
     white-space: pre-wrap;
+}
+
+.message.user .message-body {
+    width: fit-content;
+    max-width: min(690px, calc(100% - 55px));
+}
+
+.message.user .user-message-collapse {
+    width: fit-content;
+    max-width: 100%;
+}
+
+.message.user .bubble {
+    width: fit-content;
+    max-width: 100%;
+    overflow-wrap: break-word;
 }
 
 .references {

@@ -1,5 +1,6 @@
 package com.cyong.myagent.application;
 
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -16,7 +17,8 @@ public class AskQuestionService {
     private final RagKnowledgeService ragKnowledgeService;
     private final AnswerGenerator answerGenerator;
 
-    public AskQuestionService(RagKnowledgeService ragKnowledgeService, AnswerGenerator answerGenerator) {
+    public AskQuestionService(RagKnowledgeService ragKnowledgeService,
+                              @Lazy AnswerGenerator answerGenerator) {
         this.ragKnowledgeService = ragKnowledgeService;
         this.answerGenerator = answerGenerator;
     }

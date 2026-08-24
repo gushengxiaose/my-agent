@@ -9,6 +9,7 @@ import com.cyong.myagent.application.AgentToolRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -17,8 +18,10 @@ import java.util.List;
 
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.verify;
 
 @WebMvcTest(AgentRunController.class)
 class AgentRunControllerTest {
@@ -82,5 +85,43 @@ class AgentRunControllerTest {
                 .andExpect(jsonPath("$.status").value("SUCCEEDED"))
                 .andExpect(jsonPath("$.steps[0].name").value("interview_question"))
                 .andExpect(jsonPath("$.steps[0].status").value("SUCCEEDED"));
+    }
+
+    @Test
+    void shouldReturnOnlineMetrics() throws Exception {
+        given(agentRunService.metrics()).willReturn(new com.cyong.myagent.application.AgentRunMetrics(
+                10, 9, 1, 0.9,
+                8, 8, 6, 0.75,
+                3, 0.375,
+                8, 7, 0.875,
+                4, 3, 0.75,
+                420L
+        ));
+
+        mockMvc.perform(get("/api/agent/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalRuns").value(10))
+                .andExpect(jsonPath("$.measuredRuns").value(8))
+                .andExpect(jsonPath("$.groundedInterviewRate").value(0.75))
+                .andExpect(jsonPath("$.toolSuccessRate").value(0.875))
+                .andExpect(jsonPath("$.averageDurationMs").value(420));
+    }
+
+    @Test
+    void shouldRecordFeedback() throws Exception {
+        mockMvc.perform(post("/api/agent/runs/{runId}/feedback", RUN_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"helpful\":true}"))
+                .andExpect(status().isOk());
+
+        verify(agentRunService).recordFeedback(RUN_ID, true);
+    }
+
+    @Test
+    void shouldRejectFeedbackWithoutHelpfulValue() throws Exception {
+        mockMvc.perform(post("/api/agent/runs/{runId}/feedback", RUN_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
     }
 }

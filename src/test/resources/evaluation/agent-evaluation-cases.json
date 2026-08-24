@@ -72,6 +72,126 @@
     "forbiddenKnowledgeIds": ["mysql-1", "redis-1"]
   },
   {
+    "id": "rag-java-basic-equals-synonym",
+    "kind": "rag_recall",
+    "query": "Java 里双等号和 equals 方法有什么不同？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-basic-4"],
+    "forbiddenKnowledgeIds": ["java-basic-5", "mysql-1"]
+  },
+  {
+    "id": "rag-java-basic-final-synonym",
+    "kind": "rag_recall",
+    "query": "final、finally、finalize 分别是干什么的？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-basic-7"],
+    "forbiddenKnowledgeIds": ["jvm-10", "spring-9"]
+  },
+  {
+    "id": "rag-collection-resize",
+    "kind": "rag_recall",
+    "query": "HashMap 扩容时会发生什么？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-collection-3"],
+    "forbiddenKnowledgeIds": ["mysql-5"]
+  },
+  {
+    "id": "rag-collection-concurrent-hashmap",
+    "kind": "rag_recall",
+    "query": "ConcurrentHashMap 在 JDK 1.7 和 1.8 中有什么变化？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-collection-8"],
+    "forbiddenKnowledgeIds": ["java-concurrency-16", "redis-2"]
+  },
+  {
+    "id": "rag-concurrency-volatile-synonym",
+    "kind": "rag_recall",
+    "query": "volatile 能解决什么并发问题？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-concurrency-12"],
+    "forbiddenKnowledgeIds": ["jvm-11", "java-concurrency-11"]
+  },
+  {
+    "id": "rag-concurrency-threadlocal-leak",
+    "kind": "rag_recall",
+    "query": "ThreadLocal 为什么可能造成内存泄漏？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["java-concurrency-17"],
+    "forbiddenKnowledgeIds": ["jvm-9"]
+  },
+  {
+    "id": "rag-jvm-gc-collector",
+    "kind": "rag_recall",
+    "query": "JVM 常见的垃圾收集器有哪些？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["jvm-3"],
+    "forbiddenKnowledgeIds": ["jvm-4", "java-concurrency-16"]
+  },
+  {
+    "id": "rag-jvm-jmm-synonym",
+    "kind": "rag_recall",
+    "query": "Java 内存模型 JMM 主要解决什么问题？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["jvm-11"],
+    "forbiddenKnowledgeIds": ["java-concurrency-12", "jvm-2"]
+  },
+  {
+    "id": "rag-spring-ioc",
+    "kind": "rag_recall",
+    "query": "Spring 的控制反转 IOC 是什么？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["spring-2"],
+    "forbiddenKnowledgeIds": ["spring-3", "spring-8"]
+  },
+  {
+    "id": "rag-spring-transaction-propagation",
+    "kind": "rag_recall",
+    "query": "Spring 事务的传播行为有哪些？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["spring-12"],
+    "forbiddenKnowledgeIds": ["mysql-2"]
+  },
+  {
+    "id": "rag-redis-persistence-synonym",
+    "kind": "rag_recall",
+    "query": "Redis 如何把数据持久化到磁盘？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["redis-3"],
+    "forbiddenKnowledgeIds": ["mysql-1"]
+  },
+  {
+    "id": "rag-mysql-index-synonym",
+    "kind": "rag_recall",
+    "query": "MySQL 常见的索引类型有哪些？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["mysql-4"],
+    "forbiddenKnowledgeIds": ["mysql-5", "redis-2"]
+  },
+  {
+    "id": "rag-distributed-lock-synonym",
+    "kind": "rag_recall",
+    "query": "分布式环境下如何实现一把锁？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["distributed-system-6", "redis-5"],
+    "forbiddenKnowledgeIds": ["java-concurrency-8"]
+  },
+  {
+    "id": "rag-distributed-mq-purpose",
+    "kind": "rag_recall",
+    "query": "为什么系统要引入消息队列？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["distributed-system-7"],
+    "forbiddenKnowledgeIds": ["redis-3", "spring-12"]
+  },
+  {
+    "id": "rag-design-pattern-strategy-synonym",
+    "kind": "rag_recall",
+    "query": "策略模式解决了什么问题？",
+    "mode": "interview",
+    "expectedKnowledgeIds": ["design-pattern-5"],
+    "forbiddenKnowledgeIds": ["design-pattern-3", "spring-11"]
+  },
+  {
     "id": "rag-os-deadlock-boundary",
     "kind": "rag_boundary",
     "query": "操作系统中什么是死锁？",
@@ -99,6 +219,38 @@
     "id": "rag-python-web-boundary",
     "kind": "rag_boundary",
     "query": "Python Web 服务如何使用协程提高并发？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [],
+    "forbiddenKnowledgeIds": []
+  },
+  {
+    "id": "rag-cpp-boundary",
+    "kind": "rag_boundary",
+    "query": "C++ 的智能指针是怎么管理内存的？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [],
+    "forbiddenKnowledgeIds": []
+  },
+  {
+    "id": "rag-javascript-boundary",
+    "kind": "rag_boundary",
+    "query": "JavaScript 的事件循环机制是什么？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [],
+    "forbiddenKnowledgeIds": []
+  },
+  {
+    "id": "rag-go-boundary",
+    "kind": "rag_boundary",
+    "query": "Go 语言的 goroutine 和 channel 如何协作？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [],
+    "forbiddenKnowledgeIds": []
+  },
+  {
+    "id": "rag-os-scheduling-boundary",
+    "kind": "rag_boundary",
+    "query": "操作系统如何进行进程调度？",
     "mode": "interview",
     "expectedKnowledgeIds": [],
     "forbiddenKnowledgeIds": []
@@ -142,6 +294,48 @@
     "id": "route-general-model",
     "kind": "route",
     "query": "请给我讲一个简短的故事",
+    "mode": "general",
+    "expectedTool": null
+  },
+  {
+    "id": "route-java-basic",
+    "kind": "route",
+    "query": "Java 中 == 和 equals 有什么区别？",
+    "mode": "general",
+    "expectedTool": "interview_question"
+  },
+  {
+    "id": "route-spring-ioc",
+    "kind": "route",
+    "query": "请解释一下 Spring IOC",
+    "mode": "general",
+    "expectedTool": "interview_question"
+  },
+  {
+    "id": "route-redis",
+    "kind": "route",
+    "query": "Redis 的缓存穿透怎么解决？",
+    "mode": "general",
+    "expectedTool": "interview_question"
+  },
+  {
+    "id": "route-weather-rain",
+    "kind": "route",
+    "query": "广州今天会下雨吗？",
+    "mode": "general",
+    "expectedTool": "weather_query"
+  },
+  {
+    "id": "route-time-date",
+    "kind": "route",
+    "query": "现在的日期是什么？",
+    "mode": "general",
+    "expectedTool": "time_query"
+  },
+  {
+    "id": "route-general-capability",
+    "kind": "route",
+    "query": "介绍一下你能做什么",
     "mode": "general",
     "expectedTool": null
   }

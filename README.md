@@ -8,7 +8,8 @@
 
 - JavaFX 桌宠窗口：透明、置顶、可拖动。
 - 单击桌宠打开或隐藏聊天窗口。
-- 右键桌宠可以打开对话或退出应用。
+- 右键桌宠可以打开对话、调整大小、恢复完整桌宠或退出应用。
+- 桌宠拖到屏幕边缘后会吸附并缩成 `fig1.jpg` 小球，点击或拖动即可恢复。
 - 左侧保存本地聊天历史，右侧为主对话区域。
 - 普通对话由阿里云通义千问回答。
 - Java 面试模式优先检索本地知识库，未命中时回退到千问。
@@ -30,6 +31,7 @@
 - JDK 21（项目源码按 Java 17 编译）
 - MySQL 5.7+，并确保服务已启动
 - Redis 6+，并确保服务已启动
+- Qdrant 已启动，并开放 gRPC `6334` 端口
 - 已配置可用的 DashScope API Key
 - `8010` 端口未被其他程序占用
 
@@ -91,8 +93,8 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 启动后，桌宠会出现在主屏幕右下角：
 
 - 单击：打开或隐藏聊天窗口。
-- 拖动：移动桌宠位置。
-- 右键：打开对话或退出应用。
+- 拖动：移动桌宠；拖到屏幕边缘会吸附为小球。
+- 右键：打开对话、调整桌宠大小、恢复完整桌宠或退出应用。
 - 聊天窗口按 `Esc`：隐藏聊天窗口，桌宠继续运行。
 
 桌面版会在同一进程中启动 Spring Boot，无需单独启动后端。
@@ -118,6 +120,25 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 .\mvnw.cmd test
 ```
 
+单独执行 Agent Harness 评测：
+
+```powershell
+.\mvnw.cmd -Dtest=AgentEvaluationTest test
+```
+
+机器可读报告会写入 `target/evaluation/agent-evaluation-report.json`，指标定义和维护规则见 `AI_EVALUATION.md`。当前 10 个文件、107 道题的离线基线为：
+
+```text
+positiveHitRate=1.000
+positiveRecallAt3=1.000
+positivePrecisionAt3=0.333
+boundaryFalseRecallRate=0.000
+routeAccuracy=1.000
+```
+
+正常使用时，每次 Agent 运行完成或用户提交反馈，系统会自动刷新
+`target/evaluation/AI_EVALUATION_RUNTIME.md`。该文件是 `AI_EVALUATION.md` 的运行数据附录，包含累计运行数、样本数、题库有依据率、工具成功率、AI 兜底率、平均耗时和用户反馈有帮助率；它位于 `target/`，不会污染源码评测用例，也不会提交到 Git。
+
 ## Agent Harness 运行追踪
 
 持久化会话的每次聊天都会生成唯一的 `runId`。运行记录用于回答“这次请求经过了哪些步骤、每一步是否成功、耗时多久”，便于排查模型调用、工具调用和知识保存问题。
@@ -126,6 +147,7 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 
 - `agent_runs`：记录一次完整 Agent 运行的输入、模式、状态、耗时和错误信息。
 - `agent_run_steps`：记录本次运行中的每个工具、模型或知识库步骤，按 `sequence_no` 保持执行顺序。
+- `chat_messages.run_id`：把助手消息和对应的 Agent 运行关联起来，历史回答也可以继续提交反馈。
 
 Java 面试场景的一次典型运行可能包含以下步骤：
 
@@ -137,8 +159,25 @@ Java 面试场景的一次典型运行可能包含以下步骤：
 
 - `GET /api/agent/tools`：查看当前注册的工具及其用途。
 - `GET /api/agent/runs/{runId}`：查看一次聊天的完整运行详情。
+- `GET /api/agent/metrics`：查看累计运行指标。
+- `POST /api/agent/runs/{runId}/feedback`：记录用户对回答是否有帮助。
 
 聊天接口返回的 `runId` 就是运行详情接口需要的参数。运行追踪写入失败不会阻断正常对话，但生产环境应通过日志和监控及时发现数据库写入问题。
+
+### 线上质量指标
+
+`/api/agent/metrics` 返回的指标用于工程观测和简历数据积累：
+
+- `successRate`：Agent 运行成功率；
+- `groundedInterviewRate`：Java 面试成功回答中带本地题库依据的比例，不等于事实准确率；
+- `toolSuccessRate`：`agent_run_steps` 中实际工具步骤的成功比例；
+- `aiGeneratedRate`：已记录质量信号的成功回答中由大模型兜底生成的比例；
+- `averageDurationMs`：完成运行的平均耗时；
+- `feedbackHelpfulRate`：用户主动评价为“有帮助”的比例，分母仅包含已评价回答；它不是事实准确率。
+
+简历中应同时写指标口径和样本量，例如：
+“基于 200 条离线评测用例，RAG Recall@3 为 92%；基于 80 条线上用户反馈，回答有帮助率为 85%。”
+不能把 `groundedInterviewRate` 直接写成回答准确率。
 
 ## Agent 路由
 

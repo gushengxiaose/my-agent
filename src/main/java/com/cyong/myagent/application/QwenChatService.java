@@ -31,7 +31,7 @@ public class QwenChatService {
                            ToolCallbackProvider toolCallbackProvider) {
         this.chatClient = chatClientBuilder
                 .defaultSystem(SYSTEM_PROMPT)
-                .defaultTools(toolCallbackProvider)
+                .defaultToolCallbacks(toolCallbackProvider)
                 .build();
     }
 

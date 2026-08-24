@@ -39,6 +39,8 @@ spring:
     enabled: true
 
 my-agent:
+  evaluation:
+    runtime-report-path: target/evaluation/AI_EVALUATION_RUNTIME.md
   memory:
     redis:
       max-messages: 20

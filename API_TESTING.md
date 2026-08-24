@@ -7,13 +7,13 @@
 项目启动后，浏览器打开：
 
 ```text
-http://localhost:8080/swagger-ui.html
+http://localhost:8010/swagger-ui/index.html
 ```
 
 如果你想看 OpenAPI 原始 JSON，打开：
 
 ```text
-http://localhost:8080/v3/api-docs
+http://localhost:8010/v3/api-docs
 ```
 
 在 Swagger UI 页面里：
@@ -43,7 +43,7 @@ $env:AI_DASHSCOPE_API_KEY="你的千问 DashScope API Key"
 
 ```text
 Started MyAgentApplication
-Tomcat started on port 8080
+Tomcat started on port 8010
 ```
 
 ## 2. 千问直连对话接口
@@ -54,7 +54,7 @@ Tomcat started on port 8080
 
 ```text
 Method: POST
-URL: http://localhost:8080/api/qwen/chat
+URL: http://localhost:8010/api/qwen/chat
 Content-Type: application/json
 ```
 
@@ -76,13 +76,13 @@ Content-Type: application/json
 
 ## 3. Java 高频题知识库问答接口
 
-这个接口会先从本地 `Java 高频题.md` 中检索相关题目，再把检索到的内容交给千问组织答案。
+这个接口会先从 `src/main/resources/knowledge/` 中检索相关题目，再把检索到的内容交给千问组织答案。
 
 请求配置：
 
 ```text
 Method: POST
-URL: http://localhost:8080/api/chat
+URL: http://localhost:8010/api/chat
 Content-Type: application/json
 ```
 
@@ -131,3 +131,20 @@ Content-Type: application/json
 ```
 
 `message` 不能为空。
+
+## 5. Harness 指标与反馈
+
+在 Swagger 中调用 `GET /api/agent/metrics`，可以查看 Agent 成功率、Java 面试题库有依据率、工具成功率、AI 兜底生成率、平均耗时和用户反馈比例。
+
+对聊天响应中的 `runId` 提交反馈：
+
+```text
+POST http://localhost:8010/api/agent/runs/{runId}/feedback
+Content-Type: application/json
+```
+
+```json
+{
+  "helpful": true
+}
+```

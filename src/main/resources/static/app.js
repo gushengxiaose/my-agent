@@ -417,17 +417,30 @@ function createMessageElement(message) {
     const label = document.createElement("span");
     label.className = "message-label";
     label.textContent = message.role === "user" ? "你" : "my-agent";
-    const bubble = document.createElement("div");
-    bubble.className = "bubble";
-    if (message.role === "assistant" && message.pending) {
-        bubble.append(createTypingIndicator());
-    } else if (message.role === "assistant") {
-        bubble.classList.add("markdown-body");
-        bubble.innerHTML = renderMarkdown(message.content || "");
+    if (message.role === "assistant") {
+        const answerContent = document.createElement("div");
+        answerContent.className = "answer-content markdown-body";
+        if (message.pending) {
+            answerContent.append(createTypingIndicator());
+        } else {
+            answerContent.innerHTML = renderMarkdown(message.content || "");
+        }
+        body.append(label, answerContent);
     } else {
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
         bubble.textContent = message.content;
+        if (String(message.content || "").length > 150) {
+            const collapse = document.createElement("details");
+            collapse.className = "user-message-collapse";
+            const summary = document.createElement("summary");
+            summary.textContent = `查看完整问题（${message.content.length} 个字符）`;
+            collapse.append(summary, bubble);
+            body.append(label, collapse);
+        } else {
+            body.append(label, bubble);
+        }
     }
-    body.append(label, bubble);
 
     if (Array.isArray(message.references) && message.references.length > 0) {
         const references = document.createElement("div");
@@ -458,8 +471,62 @@ function createMessageElement(message) {
         body.append(notice);
     }
 
+    if (message.role === "assistant" && !message.pending && message.runId && !message.error) {
+        const feedback = document.createElement("div");
+        feedback.className = "message-feedback";
+        const prompt = document.createElement("span");
+        prompt.textContent = message.feedback == null ? "这条回答对你有帮助吗？" : "已记录反馈";
+        feedback.append(prompt);
+
+        if (message.feedback == null) {
+            feedback.append(
+                createFeedbackButton(message, true, "有帮助"),
+                createFeedbackButton(message, false, "没帮助")
+            );
+        } else {
+            const result = document.createElement("span");
+            result.className = "feedback-result";
+            result.textContent = message.feedback ? "有帮助" : "没帮助";
+            feedback.append(result);
+        }
+        body.append(feedback);
+    }
+
     row.append(body);
     return row;
+}
+
+function createFeedbackButton(message, helpful, text) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "feedback-button";
+    button.textContent = text;
+    button.disabled = Boolean(message.feedbackPending);
+    button.addEventListener("click", () => submitFeedback(message, helpful));
+    return button;
+}
+
+async function submitFeedback(message, helpful) {
+    if (!message.runId || message.feedbackPending || message.feedback != null) {
+        return;
+    }
+
+    message.feedbackPending = true;
+    renderMessages();
+    try {
+        await requestJson(`/api/agent/runs/${encodeURIComponent(message.runId)}/feedback`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ helpful })
+        });
+        message.feedback = helpful;
+        showToast("反馈已记录");
+    } catch (error) {
+        showToast(error.message || "反馈提交失败");
+    } finally {
+        message.feedbackPending = false;
+        renderMessages();
+    }
 }
 
 async function sendMessage(rawMessage) {
@@ -494,6 +561,12 @@ async function sendMessage(rawMessage) {
         pendingMessage.aiGenerated = Boolean(body.aiGenerated);
 
         await loadConversationMessages(conversation);
+        const savedAssistant = [...conversation.messages]
+            .reverse()
+            .find(item => item.role === "assistant");
+        if (savedAssistant && body.runId) {
+            savedAssistant.runId = body.runId;
+        }
     } catch (error) {
         if (pendingMessage) {
             pendingMessage.pending = false;

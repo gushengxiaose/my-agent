@@ -5,11 +5,13 @@ import com.cyong.myagent.application.AnswerGenerator;
 import com.cyong.myagent.domain.InterviewQuestion;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 @Component
+@Lazy
 @ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "dashscope")
 public class SpringAiAnswerGenerator implements AnswerGenerator {
 

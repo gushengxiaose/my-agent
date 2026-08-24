@@ -53,7 +53,7 @@ class AgentEvaluationTest {
 
         EvaluationMetrics metrics = EvaluationMetrics.from(results);
         EvaluationReport report = new EvaluationReport(
-                "v1",
+                "v2",
                 questionRepository.findAll().size(),
                 questionRepository.findAll().stream()
                         .map(InterviewQuestion::sourceFile)

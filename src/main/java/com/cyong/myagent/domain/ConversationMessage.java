@@ -12,7 +12,8 @@ public record ConversationMessage(
         String content,
         List<QuestionReference> references,
         Instant createdAt,
-        boolean aiGenerated
+        boolean aiGenerated,
+        String runId
 ) {
     public ConversationMessage {
         references = references == null ? List.of() : List.copyOf(references);
@@ -24,6 +25,16 @@ public record ConversationMessage(
                                String content,
                                List<QuestionReference> references,
                                Instant createdAt) {
-        this(id, conversationId, role, content, references, createdAt, false);
+        this(id, conversationId, role, content, references, createdAt, false, null);
+    }
+
+    public ConversationMessage(Long id,
+                               String conversationId,
+                               String role,
+                               String content,
+                               List<QuestionReference> references,
+                               Instant createdAt,
+                               boolean aiGenerated) {
+        this(id, conversationId, role, content, references, createdAt, aiGenerated, null);
     }
 }

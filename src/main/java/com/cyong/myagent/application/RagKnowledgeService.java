@@ -244,11 +244,21 @@ public class RagKnowledgeService {
             String value = rawValue == null ? "" : String.valueOf(rawValue);
             for (String term : value.split("[,，]")) {
                 String normalizedTerm = normalize(term);
+                if (isDistributedLockQuery(normalizedQuery) && normalizedTerm.equals("分布式")) {
+                    // A generic category match must not outrank the more
+                    // specific distributed-lock concept in the same domain.
+                    continue;
+                }
                 if (normalizedTerm.length() >= 2 && normalizedQuery.contains(normalizedTerm)) {
                     queryTerms.add(normalizedTerm);
                 }
             }
         }
+    }
+
+    private boolean isDistributedLockQuery(String normalizedQuery) {
+        return normalizedQuery.contains("分布式")
+                && (normalizedQuery.contains("锁") || normalizedQuery.contains("加锁"));
     }
 
     private List<String> extractQueryTerms(String query) {
@@ -259,9 +269,20 @@ public class RagKnowledgeService {
             terms.add(matcher.group());
         }
         if (!terms.isEmpty()) {
+            addCanonicalQueryTerms(normalizedQuery, terms);
             return terms;
         }
-        return List.of(normalizedQuery.split("\\s+"));
+        terms.addAll(List.of(normalizedQuery.split("\\s+")));
+        addCanonicalQueryTerms(normalizedQuery, terms);
+        return terms;
+    }
+
+    private void addCanonicalQueryTerms(String normalizedQuery, List<String> terms) {
+        if (isDistributedLockQuery(normalizedQuery)) {
+            // Treat natural-language variants such as "实现一把锁" as the
+            // canonical knowledge term used by the distributed-lock entries.
+            terms.add("分布式锁");
+        }
     }
 
     private String metadataValue(Document document, String key) {
@@ -350,11 +371,9 @@ public class RagKnowledgeService {
         String normalizedQuery = normalize(query);
 
         boolean hasSupportedDomain = SUPPORTED_DOMAIN_TERMS.stream()
-                .map(this::normalize)
-                .anyMatch(normalizedQuery::contains);
+                .anyMatch(term -> containsDomainTerm(normalizedQuery, term));
         boolean hasUnsupportedDomain = UNSUPPORTED_DOMAIN_TERMS.stream()
-                .map(this::normalize)
-                .anyMatch(normalizedQuery::contains);
+                .anyMatch(term -> containsDomainTerm(normalizedQuery, term));
 
         // A foreign domain must not be admitted just because it shares generic
         // words such as "thread" or "lock" with a Java interview question.
@@ -368,7 +387,20 @@ public class RagKnowledgeService {
         return questionRepository.findAll()
                 .stream()
                 .flatMap(question -> buildKnowledgeTerms(question).stream())
-                .anyMatch(term -> !term.isBlank() && normalizedQuery.contains(term));
+                .anyMatch(term -> !term.isBlank() && containsDomainTerm(normalizedQuery, term));
+    }
+
+    private boolean containsDomainTerm(String normalizedQuery, String term) {
+        String normalizedTerm = normalize(term);
+        if (normalizedTerm.isBlank()) {
+            return false;
+        }
+        if (normalizedTerm.matches("[a-z0-9+#. ]+")) {
+            return Pattern.compile("(?<![a-z])" + Pattern.quote(normalizedTerm) + "(?![a-z])")
+                    .matcher(normalizedQuery)
+                    .find();
+        }
+        return normalizedQuery.contains(normalizedTerm);
     }
     private List<String> buildKnowledgeTerms(InterviewQuestion question) {
         List<String> terms = new ArrayList<>();

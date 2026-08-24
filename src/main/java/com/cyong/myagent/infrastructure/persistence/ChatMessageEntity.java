@@ -35,6 +35,9 @@ public class ChatMessageEntity {
     @Column(name = "ai_generated", nullable = false)
     private boolean aiGenerated;
 
+    @Column(name = "run_id", length = 36)
+    private String runId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -47,11 +50,12 @@ public class ChatMessageEntity {
         this.content = message.content();
         this.referencesJson = referencesJson;
         this.aiGenerated = message.aiGenerated();
+        this.runId = message.runId();
         this.createdAt = message.createdAt();
     }
 
     public ConversationMessage toDomain(List<QuestionReference> references) {
-        return new ConversationMessage(id, conversationId, role, content, references, createdAt, aiGenerated);
+        return new ConversationMessage(id, conversationId, role, content, references, createdAt, aiGenerated, runId);
     }
 
     public Long getId() {
@@ -64,5 +68,9 @@ public class ChatMessageEntity {
 
     public boolean isAiGenerated() {
         return aiGenerated;
+    }
+
+    public String getRunId() {
+        return runId;
     }
 }

@@ -48,6 +48,18 @@ public class AgentRunEntity {
     @Column(name = "error_message", columnDefinition = "LONGTEXT")
     private String errorMessage;
 
+    @Column(name = "grounded_answer")
+    private Boolean groundedAnswer;
+
+    @Column(name = "ai_generated")
+    private Boolean aiGenerated;
+
+    @Column(name = "feedback_score")
+    private Integer feedbackScore;
+
+    @Column(name = "feedback_at")
+    private Instant feedbackAt;
+
     protected AgentRunEntity() {
     }
 
@@ -76,6 +88,44 @@ public class AgentRunEntity {
         this.durationMs = durationMs;
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
+    }
+
+    public void recordQualitySignals(boolean groundedAnswer, boolean aiGenerated) {
+        this.groundedAnswer = groundedAnswer;
+        this.aiGenerated = aiGenerated;
+    }
+
+    public void recordFeedback(boolean helpful, Instant feedbackAt) {
+        this.feedbackScore = helpful ? 1 : 0;
+        this.feedbackAt = feedbackAt;
+    }
+
+    public String getConversationId() {
+        return conversationId;
+    }
+
+    public String getMode() {
+        return mode;
+    }
+
+    public AgentRunStatus getStatus() {
+        return status;
+    }
+
+    public Long getDurationMs() {
+        return durationMs;
+    }
+
+    public Boolean getGroundedAnswer() {
+        return groundedAnswer;
+    }
+
+    public Boolean getAiGenerated() {
+        return aiGenerated;
+    }
+
+    public Integer getFeedbackScore() {
+        return feedbackScore;
     }
 
     public AgentRunDetail toDetail(List<com.cyong.myagent.application.AgentRunStepDetail> steps) {

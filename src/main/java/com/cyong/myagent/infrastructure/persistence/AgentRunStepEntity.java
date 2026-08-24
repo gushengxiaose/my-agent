@@ -103,7 +103,15 @@ public class AgentRunStepEntity {
         return runId;
     }
 
+    public String getType() {
+        return type;
+    }
+
     public String getName() {
         return name;
+    }
+
+    public AgentStepStatus getStatus() {
+        return status;
     }
 }
