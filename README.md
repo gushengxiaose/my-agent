@@ -126,6 +126,12 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 .\mvnw.cmd -Dtest=AgentEvaluationTest test
 ```
 
+单独执行答案质量评测：
+
+```powershell
+.\mvnw.cmd -Dtest=AnswerQualityEvaluationTest test
+```
+
 机器可读报告会写入 `target/evaluation/agent-evaluation-report.json`，指标定义和维护规则见 `AI_EVALUATION.md`。当前 10 个文件、107 道题的离线基线为：
 
 ```text
@@ -138,6 +144,8 @@ routeAccuracy=1.000
 
 正常使用时，每次 Agent 运行完成或用户提交反馈，系统会自动刷新
 `target/evaluation/AI_EVALUATION_RUNTIME.md`。该文件是 `AI_EVALUATION.md` 的运行数据附录，包含累计运行数、样本数、题库有依据率、工具成功率、AI 兜底率、平均耗时和用户反馈有帮助率；它位于 `target/`，不会污染源码评测用例，也不会提交到 Git。
+
+题库未命中时由模型生成的知识会先保存为 `PENDING_REVIEW`，不会立即进入默认 RAG 检索。审核人员可以通过 Swagger 调用 `/api/knowledge/generated/pending` 查看候选知识，并调用对应的 `approve` 或 `reject` 接口；只有审核通过后才会写入 Qdrant。
 
 ## Agent Harness 运行追踪
 

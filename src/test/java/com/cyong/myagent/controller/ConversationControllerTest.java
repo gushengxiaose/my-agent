@@ -12,15 +12,22 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,6 +113,49 @@ class ConversationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("HashMap 是散列表实现。"))
                 .andExpect(jsonPath("$.references[0].title").value("HashMap 的底层实现原理"));
+    }
+
+    @Test
+    void shouldStreamVisibleProgressAndAnswerWithoutChangingSyncEndpoint() throws Exception {
+        ConversationReply reply = new ConversationReply(
+                "run-1",
+                "HashMap 是散列表实现。",
+                List.of(new QuestionReference(1L, "HashMap 的底层实现原理")),
+                false
+        );
+        given(conversationService.chat(eq(CONVERSATION_ID), eq("HashMap 是什么？"), any()))
+                .willAnswer(invocation -> {
+                    Consumer<com.cyong.myagent.application.ConversationProgress> progressListener =
+                            invocation.getArgument(2);
+                    progressListener.accept(new com.cyong.myagent.application.ConversationProgress(
+                            "retrieval", "retrieving local question bank"));
+                    return reply;
+                });
+
+        MvcResult result = mockMvc.perform(post("/api/conversations/{conversationId}/chat/stream", CONVERSATION_ID)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "message": "HashMap 是什么？"
+                                }
+                                """))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        result.getAsyncResult(5_000);
+        mockMvc.perform(asyncDispatch(result))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("event:phase"),
+                        org.hamcrest.Matchers.containsString("\"stage\":\"retrieval\""),
+                        org.hamcrest.Matchers.containsString("retrieving local question bank"),
+                        org.hamcrest.Matchers.containsString("event:answer"),
+                        org.hamcrest.Matchers.containsString("HashMap"),
+                        org.hamcrest.Matchers.containsString("event:done"),
+                        org.hamcrest.Matchers.containsString("run-1")
+                )));
     }
 
     @Test

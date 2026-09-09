@@ -35,13 +35,13 @@ jobs:
       - name: Run full test suite
         run: ./mvnw -B test
 
-      - name: Run Agent Harness evaluation
-        run: ./mvnw -B -Dtest=AgentEvaluationTest test
+      - name: Run Agent Harness evaluations
+        run: ./mvnw -B -Dtest=AgentEvaluationTest,AnswerQualityEvaluationTest test
 
       - name: Upload evaluation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: agent-evaluation-report
-          path: target/evaluation/agent-evaluation-report.json
+          path: target/evaluation/*.json
           if-no-files-found: warn

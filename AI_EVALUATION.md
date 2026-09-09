@@ -1,14 +1,21 @@
 # AI Evaluation
 
-本文件是 my-agent 的统一评测契约，覆盖 RAG 检索和 Agent 路由两类离线评测，
+本文件是 my-agent 的统一评测契约，覆盖答案质量、RAG 检索和 Agent 路由三类离线评测，
 并定义正常使用时自动累计的线上质量指标。机器可读的离线评测数据位于
-`src/test/resources/evaluation/agent-evaluation-cases.json`，每次执行评测后会生成
-`target/evaluation/agent-evaluation-report.json`。
+`src/test/resources/evaluation/`，分别执行对应评测后生成
+`target/evaluation/agent-evaluation-report.json` 或
+`target/evaluation/answer-quality-report.json`。
 
 ## 执行方式
 
 ```powershell
 .\mvnw.cmd -Dtest=AgentEvaluationTest test
+```
+
+答案质量评测：
+
+```powershell
+.\mvnw.cmd -Dtest=AnswerQualityEvaluationTest test
 ```
 
 完整测试：
@@ -38,6 +45,15 @@
 - `ragBoundaryFalseRecallRate`：明确不属于知识库的问题被召回任意结果的比例。
 - `ragForbiddenHitRate`：召回结果命中禁止知识 ID 的用例比例。
 - `routeAccuracy`：Agent 选择正确工具或正确选择不调用工具的比例。
+
+答案质量评测数据位于 `src/test/resources/evaluation/answer-evaluation-cases.json`，每条用例由人工维护期望引用和关键事实点。评测输出以下独立指标：
+
+- `casePassRate`：同时满足答案结构、事实点和引用一致性的用例比例；
+- `factCoverage`：回答覆盖人工标注关键事实点的比例；
+- `citationConsistencyRate`：引用满足期望引用且没有命中禁止引用的用例比例；
+- `formatPassRate`：回答包含“核心结论、原理解释、面试回答版本、常见追问”四段结构的比例。
+
+这些指标是离线契约信号，不等同于大规模人工事实准确率。只有扩大人工标注集，并进行专家复核后，才可以在简历中写答案准确率。
 
 ## 线上指标
 
@@ -90,11 +106,12 @@ routeAccuracy=1.000
 其中“分布式环境下如何实现一把锁？”被标注为 `distributed-system-6` 和 `redis-5`
 两个可接受知识 ID，因为问题没有指定实现技术；明确询问 Redis 时仍使用单独的 Redis 评测用例。
 
-当前质量门禁：RAG 正例命中率不低于 80%，边界误召回率不高于 20%，Agent 工具选择准确率不低于 95%。
+当前质量门禁：RAG 正例命中率不低于 80%，边界误召回率不高于 20%，Agent 工具选择准确率不低于 95%；答案用例通过率不低于 80%，事实点覆盖率不低于 90%，引用一致性不低于 90%，格式通过率不低于 90%。
 
 ## 评测维护规则
 
 - 新增题库文件时，至少增加 2 个正例、1 个边界负例和 1 个同义问法；
 - 发现误召回时，先增加回归用例，再修改检索逻辑；
 - 题库、评测集和指标报告必须一起提交；
+- 答案评测用例必须包含人工维护的事实点和期望引用，不能把模型自己的输出当作标准答案；
 - 线上反馈指标必须注明评价样本数，例如“在 30 条用户评价中，24 条为有帮助，有帮助率 80%”。

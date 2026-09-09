@@ -28,3 +28,11 @@ spring:
     redis:
       host: localhost
       port: 6379
+
+my-agent:
+  attachments:
+    max-file-size: 10MB
+    max-extracted-characters: 60000
+    max-imported-questions: 30
+    recommendation-limit: 10
+    vision-model: qwen-vl-plus

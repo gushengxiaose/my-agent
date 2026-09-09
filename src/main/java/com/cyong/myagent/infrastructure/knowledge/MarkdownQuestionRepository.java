@@ -1,6 +1,7 @@
 package com.cyong.myagent.infrastructure.knowledge;
 
 import com.cyong.myagent.application.QuestionRepository;
+import com.cyong.myagent.application.KnowledgeReviewStatus;
 import com.cyong.myagent.domain.InterviewQuestion;
 import com.cyong.myagent.infrastructure.persistence.GeneratedKnowledgeEntity;
 import com.cyong.myagent.infrastructure.persistence.GeneratedKnowledgeJpaRepository;
@@ -30,7 +31,7 @@ public class MarkdownQuestionRepository implements QuestionRepository {
     public List<InterviewQuestion> findAll() {
         return Stream.concat(
                         questions.stream(),
-                        generatedKnowledgeRepository.findAllByOrderByCreatedAtAsc().stream()
+                        generatedKnowledgeRepository.findAllByStatusOrderByCreatedAtAsc(KnowledgeReviewStatus.APPROVED).stream()
                                 .map(GeneratedKnowledgeEntity::toDomain)
                 )
                 .toList();

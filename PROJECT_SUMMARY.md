@@ -232,9 +232,9 @@ Qdrant 的 UUID 使用稳定业务 ID 计算生成，但业务检索和回答使
 3. 使用问题的 SHA-256 稳定摘要生成 ID，例如 `ai-generated-...`；
 4. 保存到 MySQL 的 `ai_generated_knowledge` 表；
 5. 标记 `aiGenerated=true`、标签为 `AI生成`；
-6. 立即写入 Qdrant，后续可以被检索到。
+6. 标记为 `PENDING_REVIEW`，暂不写入默认 Qdrant 索引。
 
-这样做可以形成知识库增长闭环，但 AI 生成内容不是人工审核后的权威知识，因此回答仍然要标注“由 AI 生成，注意辨别”，后续还需要增加审核状态和人工确认流程。
+审核接口确认后，知识状态变为 `APPROVED` 才会写入 Qdrant；拒绝则进入 `REJECTED`，不会进入默认检索。这样形成了“生成候选 -> 人工审核 -> 发布索引”的知识增长闭环，避免模型错误自动污染题库。
 
 ## 4. Agent 路由与工具体系
 
@@ -376,7 +376,217 @@ Content-Type: application/json
 
 这些指标是工程质量信号，不等于事实准确率。没有人工标注时，不能把 `groundedInterviewRate` 直接写成“回答准确率”。
 
-## 7. Web 和桌面端
+## 7. 已完成的 AI Native 能力
+
+### 7.1 什么是本项目中的 AI Native
+
+在本项目中，AI Native 不是简单地“在页面上接入一个聊天模型”，而是把模型能力放进业务流程的核心位置，让模型、知识、工具、记忆和评测共同参与一次请求的完成。
+
+当前系统的一次 Java 面试问答大致如下：
+
+```text
+用户问题
+    -> 会话模式和意图识别
+    -> Agent 路由
+    -> Java 题库工具
+    -> RAG 检索与重排
+    -> 千问基于上下文生成回答
+    -> 引用 / AI 生成标记
+    -> 运行链路、质量信号和反馈记录
+```
+
+因此，当前项目已经具备“模型不是附属功能，而是业务编排的一部分”的 AI Native 雏形。
+
+### 7.2 已经落地的能力
+
+#### 1. 模型能力进入业务主流程
+
+通义千问不只是一个独立的聊天接口，而是参与以下业务流程：
+
+- 普通对话回答；
+- 基于题库上下文生成 Java 面试答案；
+- 题库未命中时进行兜底生成；
+- 根据上下文进行多轮对话；
+- 在 Spring AI 工具调用场景中调用时间、天气和面试题工具。
+
+对应实现主要位于：
+
+- `QwenChatService`：封装通义千问对话调用；
+- `SpringAiAnswerGenerator`：基于 RAG 上下文生成答案；
+- `ConversationService`：编排模型、工具、知识库和持久化流程。
+
+#### 2. 知识增强生成，而不是裸模型问答
+
+Java 面试模式下，系统优先查询本地题库，再把召回结果交给模型生成答案。回答对象中还保留 `references`，用于说明回答使用了哪些知识。
+
+这样做解决了两个问题：
+
+- 降低模型自由发挥造成的事实偏差；
+- 让回答具备可追踪的知识来源。
+
+题库没有命中时才使用模型兜底，并将回答标记为 AI 生成。这形成了“有依据优先、无依据明确提示”的生成策略。
+
+#### 3. 工具成为模型可使用的能力
+
+项目使用 Spring AI `@Tool` 声明工具：
+
+- `interview_question`：查询 Java 面试题；
+- `time_query`：查询当前时间；
+- `weather_query`：查询指定城市天气。
+
+工具包含名称、描述和参数说明，Spring AI 可以据此生成工具 schema。模型能够根据用户问题决定是否需要工具，而应用层也保留 `AgentToolRegistry` 进行确定性路由和统一执行。
+
+当前采用双层工具设计：
+
+```text
+模型侧：@Tool / ToolCallback
+应用侧：AgentTool / AgentToolRegistry
+```
+
+模型侧负责表达“我能调用什么能力”，应用侧负责保证“工具如何被安全、可控、可测试地执行”。这比把所有业务逻辑直接塞进 Prompt 更容易维护。
+
+#### 4. 具备 Agent 编排，而不是单次模型调用
+
+`ConversationService` 已经承担 Agent 编排职责，会根据会话模式选择不同流程：
+
+```text
+普通对话
+    -> 尝试时间 / 天气 / 面试题工具
+    -> 无工具匹配时调用千问
+
+Java 面试对话
+    -> 优先调用 interview_question
+    -> 有题库引用时返回 RAG 回答
+    -> 无引用时调用千问兜底
+    -> 保存 AI 生成知识
+```
+
+这说明系统已经从“Controller 调用 ChatService”演进为“根据上下文选择能力并处理回退”的 Agent 工作流。
+
+#### 5. 具备长期记忆和短期上下文
+
+AI 应用需要区分事实存储和上下文缓存：
+
+- MySQL 保存完整会话、消息、Agent 运行记录和 AI 生成知识；
+- Redis 保存每个会话最近 20 条消息，用于快速构造模型上下文；
+- Redis 缺失时从 MySQL 回源，不把缓存当作唯一事实来源。
+
+这让模型能够在多轮对话中获得上下文，同时不会因为 Redis 重启而丢失历史数据。
+
+#### 6. 具备运行时可观测性
+
+每次请求都有 `runId`，并记录工具、模型和知识库步骤：
+
+```text
+runId
+  ├── tool: interview_question
+  ├── model: qwen_chat_fallback
+  └── knowledge: save_ai_generated_knowledge
+```
+
+每一步记录执行顺序、名称、状态、耗时、结果摘要或错误信息。通过 `HarnessToolCallbackProvider` 包装 Spring AI 工具回调后，即使是模型自主发起的工具调用，也能进入同一套运行追踪链路。
+
+这使系统可以回答：
+
+- 这次请求是否成功；
+- 调用了哪个工具；
+- 是否使用了本地题库；
+- 是否触发了模型兜底；
+- 哪一步耗时过长或执行失败。
+
+#### 7. 具备 AI 质量评测和质量门禁
+
+项目已经建立机器可读的离线评测集，不再只通过人工点击判断模型“看起来能用”。评测覆盖：
+
+- RAG 正例命中；
+- Top-3 召回；
+- 跨领域边界问题；
+- 禁止知识误召回；
+- Agent 工具路由；
+- 时间、天气、普通对话和 Java 面试混合场景；
+- 答案关键事实点、引用一致性和固定回答结构。
+
+当前 v2 评测集包含 44 条用例，质量门禁为：
+
+- RAG 正例命中率不低于 80%；
+- 边界误召回率不高于 20%；
+- Agent 路由准确率不低于 95%。
+
+另外维护了 5 条答案质量黄金用例，输出 `casePassRate`、`factCoverage`、`citationConsistencyRate` 和 `formatPassRate`。这些用例用于约束答案契约和回归检查，不把小规模事实点覆盖率夸大为大模型事实准确率。
+
+最近一次真实基线：
+
+```text
+ragPositiveHitRate=1.000
+ragPositiveRecallAt3=1.000
+ragPositivePrecisionAt3=0.357
+ragBoundaryFalseRecallRate=0.000
+ragForbiddenHitRate=0.000
+routeAccuracy=1.000
+```
+
+#### 8. 具备线上质量信号闭环
+
+系统会累计记录：
+
+- Agent 成功率；
+- Java 面试题库有依据率；
+- 工具成功率；
+- AI 兜底生成率；
+- 平均响应耗时；
+- 用户反馈有帮助率。
+
+用户还可以通过 `runId` 对回答提交反馈。反馈会与 Agent 运行关联，后续可以用于发现低质量问题、构建人工标注集和优化评测样本。
+
+需要注意：这些是工程质量信号，不等同于事实准确率。当前还没有专家标注，因此不能把“题库有依据率”直接表述为“回答准确率”。
+
+#### 9. 具备 AI 生成知识回写能力
+
+当题库未覆盖用户问题时，系统会调用千问生成回答，并将问题、答案、分类、AI 标记和审核状态保存到 MySQL。候选内容先进入 `PENDING_REVIEW`，审核通过后才索引到 Qdrant。
+
+该流程形成了一个初步的知识增长闭环：
+
+```text
+用户新问题
+    -> 千问生成
+    -> 自动分类
+    -> 标记 AI 生成
+    -> MySQL 持久化（PENDING_REVIEW）
+    -> 人工审核
+    -> APPROVED
+    -> Qdrant 向量索引
+    -> 后续可被检索
+```
+
+审核接口：`GET /api/knowledge/generated/pending`、`POST /api/knowledge/generated/{id}/approve`、`POST /api/knowledge/generated/{id}/reject`。当前已具备审核状态和发布闸门，知识版本、撤回和审核页面仍属于后续工作。
+
+#### 10. 已加入自动化 CI 验证
+
+`.github/workflows/ci.yml` 已配置 GitHub Actions：
+
+- 推送到 `main` 或创建 Pull Request 时执行；
+- 执行完整测试；
+- 单独执行 Agent Harness 评测；
+- 上传评测 JSON 报告；
+- 使用测试 profile、H2、确定性 Embedding 和 Mock 千问，不读取真实 API Key、MySQL、Redis 或 Qdrant。
+
+因此，AI 能力的修改可以进入持续集成流程验证，而不是依赖开发者本机的手工操作。
+
+### 7.3 当前 AI Native 的边界
+
+当前项目已经具备 AI Native 的核心工程骨架，但还不是完整的自主 Agent 平台：
+
+- 意图识别主要依赖关键词分类，不是模型自主规划；
+- 工具数量较少，暂时没有复杂的多步骤任务规划；
+- 目前只有审核 API，还没有人工审核工作台；
+- 已加入小规模答案事实点评测，但还没有专家标注驱动的大规模答案准确率评测；
+- 还没有流式输出、停止生成和重试策略；
+- 模型 Provider 和 API Key 还不能由用户在前端自主配置；
+- 还没有多 Agent 协作和长期用户偏好记忆。
+
+因此当前更准确的定位是：**具备 RAG、Tool Calling、记忆、运行追踪和评测门禁的 AI Native 应用基础版本**。
+
+## 8. Web 和桌面端
 
 ### 7.1 Web 聊天页面
 
@@ -416,7 +626,7 @@ src/main/resources/static/
 
 桌宠使用项目资源中的 `fig1.jpg`，桌面版和 WebView 使用同一套聊天接口，因此回答逻辑、Markdown 内容和会话数据保持一致。
 
-## 8. 离线评测和质量门禁
+## 9. 离线评测和质量门禁
 
 ### 8.1 评测集
 
@@ -504,7 +714,7 @@ BUILD SUCCESS
 
 评测的核心工程思想是：先把错误样本加入回归集，再修改检索或路由逻辑；不能只凭一次人工询问就声称系统准确率很高。
 
-## 9. 当前项目结构
+## 10. 当前项目结构
 
 ```text
 my-agent/
@@ -543,11 +753,11 @@ my-agent/
 | `AgentToolRegistry` | 注册、查找和执行应用层工具 |
 | `HarnessToolCallbackProvider` | 包装 Spring AI 工具回调并记录运行步骤 |
 | `AgentRunService` | 运行、步骤、质量信号、反馈和指标 |
-| `GeneratedKnowledgeService` | 保存 AI 生成知识并立即索引到 Qdrant |
+| `GeneratedKnowledgeService` | 保存 AI 生成候选知识，并在审核通过后索引到 Qdrant |
 | `QwenChatService` | 通义千问普通对话和上下文调用 |
 | `MyAgentDesktopApplication` | JavaFX 桌宠窗口生命周期和收缩交互 |
 
-## 10. 当前使用方式
+## 11. 当前使用方式
 
 ### 后端和 Web 版
 
@@ -579,20 +789,20 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 .\mvnw.cmd -Dtest=AgentEvaluationTest test
 ```
 
-## 11. 当前边界和待改进项
+## 12. 当前边界和待改进项
 
 当前版本已经是一个可用的基础版本，但还不是生产级 AI 产品，主要限制如下：
 
 1. 意图识别目前主要基于关键词，复杂表达可能需要继续扩展评测集；
 2. RAG 的 `Precision@3` 仍低于理想值，Top 3 中会包含同主题的相邻题目，后续可增加 reranker 或更精细的意图拆分；
-3. AI 生成知识已经可以入库，但暂时缺少人工审核、版本、发布和撤回状态；
-4. 离线评测目前是知识 ID 级别，尚未加入专家标注的答案事实准确率评测；
+3. AI 生成知识已经具备待审核、通过、拒绝状态和发布闸门，但还没有版本、撤回和审核页面；
+4. 离线评测已经加入小规模事实点、引用一致性和格式评测，但还不是专家标注的大规模答案准确率；
 5. 线上反馈目前只有“是否有帮助”，还可以增加错误类型、引用正确性和答案完整性；
 6. `target/` 下的运行报告只适合本地查看，后续应接入 CI 或指标系统；
 7. 桌面端仍需要完善 Windows 安装包、系统托盘和开机自启动；
 8. 目前模型 API Key 仍由本地配置文件提供，前端自定义模型和 API Key 管理暂未实现。
 
-## 12. 后续演进路线
+## 13. 后续演进路线
 
 建议按以下顺序继续推进：
 
@@ -607,8 +817,8 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 
 ### 第二阶段：完善评测和数据闭环
 
-- 增加专家标注答案；
-- 评测引用正确性和答案结构；
+- 扩大专家标注答案集；
+- 将答案事实点、引用正确性和答案结构评测扩展到更多题型；
 - 增加多轮对话测试；
 - 增加模型失败、Qdrant 不可用、Redis 不可用等故障注入测试；
 - 记录评测版本、题库版本和模型版本。
@@ -620,7 +830,7 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 - 增加 metadata filter；
 - 对 Top 20 结果使用 reranker；
 - 对相邻题目做去重和多样性控制；
-- 增加题库审核状态和知识版本。
+- 增加题库知识版本、发布和撤回能力；
 
 ### 第四阶段：产品化桌面应用
 
@@ -638,7 +848,7 @@ Swagger：http://localhost:8010/swagger-ui/index.html
 - 为不同模型配置独立的 ChatModel、EmbeddingModel 和向量维度；
 - 对 API Key 做权限隔离、脱敏展示和删除能力。
 
-## 13. 简历项目描述素材
+## 14. 简历项目描述素材
 
 下面的内容可以在进一步确认线上样本量后整理到简历中：
 

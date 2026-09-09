@@ -2,6 +2,7 @@ package com.cyong.myagent.infrastructure.ai;
 
 import com.cyong.myagent.application.AnswerFormatValidator;
 import com.cyong.myagent.application.AnswerGenerator;
+import com.cyong.myagent.application.InterviewAnswerFormatter;
 import com.cyong.myagent.domain.InterviewQuestion;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -52,10 +53,6 @@ public class SpringAiAnswerGenerator implements AnswerGenerator {
     }
 
     private String fallbackAnswer(InterviewQuestion question) {
-        if (question.detailedAnswer() != null && !question.detailedAnswer().isBlank()) {
-            return question.detailedAnswer();
-        }
-
-        return question.shortAnswer();
+        return InterviewAnswerFormatter.format(question);
     }
 }

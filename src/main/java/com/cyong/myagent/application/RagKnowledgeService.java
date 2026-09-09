@@ -38,6 +38,15 @@ public class RagKnowledgeService {
     private static final long QDRANT_OPERATION_TIMEOUT_SECONDS = 30;
     private static final double SIMILARITY_THRESHOLD = 0.5;
     private static final Pattern TECH_TERM_PATTERN = Pattern.compile("[a-z0-9+#.]{2,}");
+    /**
+     * These terms identify a knowledge-base domain, but do not identify a
+     * particular question.  A vector hit based only on one of these terms is
+     * too broad to use as grounded answer context.
+     */
+    private static final Set<String> GENERIC_DOMAIN_TERMS = Set.of(
+            "java", "jvm", "spring", "spring boot", "springboot", "mysql", "redis",
+            "分布式", "微服务", "设计模式", "集合", "并发", "缓存", "面试", "题目"
+    );
     private static final List<String> SUPPORTED_DOMAIN_TERMS = List.of(
             "java", "jvm", "spring", "spring boot", "springboot", "mysql", "redis",
             "分布式", "微服务", "设计模式", "单例", "工厂模式", "观察者模式", "策略模式",
@@ -186,14 +195,18 @@ public class RagKnowledgeService {
                 .forEach(document -> candidateMap.putIfAbsent(documentKey(document), document));
 
         List<Document> candidates = new ArrayList<>(candidateMap.values());
-        int maxLexicalScore = candidates.stream()
-                .mapToInt(document -> calculateLexicalScore(query, document))
-                .max()
-                .orElse(0);
 
         return candidates.stream()
-                .map(document -> new RankedDocument(document, calculateLexicalScore(query, document)))
-                .filter(item -> maxLexicalScore == 0 || item.lexicalScore() > 0)
+                .map(document -> new RankedDocument(
+                        document,
+                        calculateLexicalScore(query, document),
+                        calculateSpecificLexicalScore(query, document)
+                ))
+                // Domain-only matches (for example, just "Redis") are not
+                // sufficient evidence that this document answers the user's
+                // concrete question.  Let ConversationService use its AI
+                // fallback when no specific knowledge signal is present.
+                .filter(item -> item.specificLexicalScore() > 0)
                 .sorted(Comparator
                         .comparingInt(RankedDocument::lexicalScore).reversed()
                         .thenComparing(item -> Objects.requireNonNullElse(item.document().getScore(), 0.0), Comparator.reverseOrder()))
@@ -208,6 +221,14 @@ public class RagKnowledgeService {
     }
 
     private int calculateLexicalScore(String query, Document document) {
+        return calculateLexicalScore(query, document, false);
+    }
+
+    private int calculateSpecificLexicalScore(String query, Document document) {
+        return calculateLexicalScore(query, document, true);
+    }
+
+    private int calculateLexicalScore(String query, Document document, boolean specificOnly) {
         String title = metadataValue(document, "title");
         String tags = metadataValue(document, "tags");
         String keywords = metadataValue(document, "keywords");
@@ -221,11 +242,19 @@ public class RagKnowledgeService {
             if (term.isBlank()) {
                 continue;
             }
+            if (specificOnly && isGenericDomainTerm(term)) {
+                continue;
+            }
             if (title.contains(term)) {
                 score += 120;
             }
             if (tags.contains(term) || keywords.contains(term)) {
                 score += 80;
+            }
+            if (specificOnly) {
+                // A word appearing only in an answer body is not enough to
+                // establish that the document answers the current question.
+                continue;
             }
             if (category.contains(term)) {
                 score += 30;
@@ -235,6 +264,13 @@ public class RagKnowledgeService {
             }
         }
         return score;
+    }
+
+    private boolean isGenericDomainTerm(String term) {
+        String compactTerm = compact(normalize(term));
+        return GENERIC_DOMAIN_TERMS.stream()
+                .map(this::compact)
+                .anyMatch(compactTerm::equals);
     }
 
     private void addMatchingMetadataTerms(Set<String> queryTerms, String query, Document document) {
@@ -249,7 +285,7 @@ public class RagKnowledgeService {
                     // specific distributed-lock concept in the same domain.
                     continue;
                 }
-                if (normalizedTerm.length() >= 2 && normalizedQuery.contains(normalizedTerm)) {
+                if (normalizedTerm.length() >= 2 && containsDomainTerm(normalizedQuery, normalizedTerm)) {
                     queryTerms.add(normalizedTerm);
                 }
             }
@@ -297,7 +333,7 @@ public class RagKnowledgeService {
                 .trim();
     }
 
-    private record RankedDocument(Document document, int lexicalScore) {
+    private record RankedDocument(Document document, int lexicalScore, int specificLexicalScore) {
     }
 
     public List<InterviewQuestion> retrieveQuestion(String query){

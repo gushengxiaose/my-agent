@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @Service
 public class ConversationService {
@@ -118,13 +119,26 @@ public class ConversationService {
     }
 
     public ConversationReply chat(String conversationId, String message) {
+        return chat(conversationId, message, progress -> {
+        });
+    }
+
+    public ConversationReply chat(String conversationId,
+                                   String message,
+                                   Consumer<ConversationProgress> progressListener) {
         if (message == null || message.isBlank()) {
             throw new IllegalArgumentException("message 不能为空");
         }
 
+        Consumer<ConversationProgress> listener = progressListener == null
+                ? progress -> {
+                }
+                : progressListener;
+        report(listener, "understanding", "正在理解你的问题");
         Conversation conversation = findById(conversationId);
         String normalizedMessage = message.trim();
         List<ConversationMessage> history = loadRecentHistory(conversationId);
+        report(listener, "routing", "正在判断回答路径");
         AgentRunContext run = agentRunService == null
                 ? null
                 : agentRunService.start(conversationId, conversation.mode().value(), normalizedMessage);
@@ -132,9 +146,9 @@ public class ConversationService {
         ConversationReply reply;
         try {
             reply = agentRunContextHolder == null
-                    ? generateReply(conversation.mode(), normalizedMessage, history, run)
+                    ? generateReply(conversation.mode(), normalizedMessage, history, run, listener)
                     : agentRunContextHolder.execute(run,
-                    () -> generateReply(conversation.mode(), normalizedMessage, history, run));
+                    () -> generateReply(conversation.mode(), normalizedMessage, history, run, listener));
             if (agentRunService != null) {
                 agentRunService.recordQualitySignals(run, !reply.references().isEmpty(), reply.aiGenerated());
                 agentRunService.succeed(run);
@@ -146,6 +160,7 @@ public class ConversationService {
             throw exception;
         }
 
+        report(listener, "persistence", "正在保存会话记录");
         Instant userCreatedAt = clock.instant();
         Instant assistantCreatedAt = userCreatedAt.plusMillis(1);
         ConversationMessage userMessage = new ConversationMessage(
@@ -195,26 +210,29 @@ public class ConversationService {
     private ConversationReply generateReply(ConversationMode mode,
                                             String message,
                                             List<ConversationMessage> history,
-                                            AgentRunContext run) {
+                                            AgentRunContext run,
+                                            Consumer<ConversationProgress> progressListener) {
         if (mode == ConversationMode.GENERAL) {
-            ConversationReply routedReply = tryToolRoute(mode, message, run);
+            ConversationReply routedReply = tryToolRoute(mode, message, run, progressListener);
             if (routedReply != null) {
                 if (routedReply.aiGenerated() && routedReply.references().isEmpty()) {
+                    report(progressListener, "generation", "正在调用模型生成回答");
                     String answer = executeStep(run, "model", "qwen_chat",
                             () -> qwenChatService.chat(message, history));
                     return new ConversationReply(answer, List.of(), true);
                 }
                 return routedReply;
             }
+            report(progressListener, "generation", "正在调用模型生成回答");
             String answer = executeStep(run, "model", "qwen_chat",
                     () -> qwenChatService.chat(message, history));
             return new ConversationReply(answer, List.of(), true);
         }
 
-        ConversationReply routedReply = tryToolRoute(mode, message, run);
+        ConversationReply routedReply = tryToolRoute(mode, message, run, progressListener);
         if (routedReply != null && routedReply.references().isEmpty()
                 && routedReply.aiGenerated()) {
-            return fallbackToQwen(message, history, run);
+            return fallbackToQwen(message, history, run, progressListener);
         }
         if (routedReply != null) {
             return routedReply;
@@ -222,9 +240,11 @@ public class ConversationService {
 
         ChatAnswer knowledgeAnswer;
         if (agentToolRegistry == null) {
+            report(progressListener, "retrieval", "正在检索本地题库");
             knowledgeAnswer = executeStep(run, "tool", "interview_question",
                     () -> askQuestionService.ask(message));
         } else {
+            report(progressListener, "retrieval", "正在检索本地题库");
             AgentToolResult toolResult = executeStep(run, "tool", "interview_question",
                     () -> agentToolRegistry.execute("interview_question", new AgentToolRequest(message)));
             if (!toolResult.success() || !(toolResult.data() instanceof ChatAnswer answer)) {
@@ -235,12 +255,13 @@ public class ConversationService {
         if (!knowledgeAnswer.references().isEmpty()) {
             return new ConversationReply(knowledgeAnswer.answer(), knowledgeAnswer.references());
         }
-        return fallbackToQwen(message, history, run);
+        return fallbackToQwen(message, history, run, progressListener);
     }
 
     private ConversationReply tryToolRoute(ConversationMode mode,
                                             String message,
-                                           AgentRunContext run) {
+                                           AgentRunContext run,
+                                           Consumer<ConversationProgress> progressListener) {
         if (agentRouter == null) {
             return null;
         }
@@ -250,6 +271,13 @@ public class ConversationService {
             return null;
         }
 
+        String progressMessage = switch (route.toolName()) {
+            case "interview_question" -> "正在检索本地题库";
+            case "weather_query" -> "正在查询天气服务";
+            case "time_query" -> "正在查询当前时间";
+            default -> "正在调用相关工具";
+        };
+        report(progressListener, "tool", progressMessage);
         AgentToolResult result = executeStep(run, "tool", route.toolName(),
                 () -> agentRouter.execute(route, new AgentToolRequest(message)));
         if (!result.success()) {
@@ -266,11 +294,14 @@ public class ConversationService {
 
     private ConversationReply fallbackToQwen(String message,
                                               List<ConversationMessage> history,
-                                              AgentRunContext run) {
+                                              AgentRunContext run,
+                                              Consumer<ConversationProgress> progressListener) {
+        report(progressListener, "generation", "本地题库未命中，正在调用 AI 生成回答");
         String generatedAnswer = executeStep(run, "model", "qwen_chat_fallback",
                 () -> qwenChatService.chat(message, history));
         if (generatedKnowledgeService != null) {
             try {
+                report(progressListener, "persistence", "正在整理并保存本次生成内容");
                 executeStep(run, "knowledge", "save_ai_generated_knowledge",
                         () -> generatedKnowledgeService.save(message, generatedAnswer));
             } catch (RuntimeException exception) {
@@ -278,6 +309,12 @@ public class ConversationService {
             }
         }
         return new ConversationReply(generatedAnswer, List.of(), true);
+    }
+
+    private void report(Consumer<ConversationProgress> listener, String stage, String message) {
+        if (listener != null) {
+            listener.accept(new ConversationProgress(stage, message));
+        }
     }
 
     private <T> T executeStep(AgentRunContext run,

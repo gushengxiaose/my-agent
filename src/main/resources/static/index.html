@@ -45,6 +45,7 @@
                 <strong id="conversationTitle">新对话</strong>
                 <span id="conversationSubtitle">选择模式，然后开始提问</span>
             </div>
+            <button class="outline-button" id="startInterviewButton" type="button" title="开始正式面试">正式面试</button>
             <div class="mode-switch" role="group" aria-label="对话模式">
                 <button type="button" data-mode="general">普通对话</button>
                 <button type="button" data-mode="interview" class="active">Java 面试</button>
@@ -52,6 +53,68 @@
         </header>
 
         <section class="message-area" id="messageArea" aria-live="polite">
+            <section class="interview-workspace" id="interviewWorkspace" hidden aria-label="Java 正式面试">
+                <div class="interview-setup" id="interviewSetup">
+                    <div class="interview-heading">
+                        <span class="eyebrow">TRAINING SESSION</span>
+                        <h1>开始一场 Java 面试</h1>
+                        <p>选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。</p>
+                    </div>
+                    <form class="interview-form" id="interviewForm">
+                        <label>目标岗位<input id="interviewRole" value="Java 后端开发" maxlength="120" required></label>
+                        <label>面试方向<input id="interviewDirection" value="Java 基础与并发" maxlength="120" required></label>
+                        <label>难度
+                            <select id="interviewDifficulty">
+                                <option>简单</option>
+                                <option selected>中等</option>
+                                <option>困难</option>
+                            </select>
+                        </label>
+                        <label>题目数量<input id="interviewTotalQuestions" type="number" min="1" max="20" value="5" required></label>
+                        <button class="primary-button" type="submit">开始训练</button>
+                    </form>
+                </div>
+                <div class="interview-active" id="interviewActive" hidden>
+                    <div class="interview-toolbar">
+                        <div>
+                            <span class="eyebrow">INTERVIEW TRAINING</span>
+                            <strong id="interviewProgress">第 0 / 0 题</strong>
+                        </div>
+                        <button class="text-button" id="finishInterviewButton" type="button">结束并生成报告</button>
+                    </div>
+                    <div class="progress-track"><span id="interviewProgressBar"></span></div>
+                    <article class="interview-question-card">
+                        <div class="question-meta" id="interviewQuestionMeta"></div>
+                        <h2 id="interviewQuestionTitle">等待题目</h2>
+                        <p id="interviewQuestionText"></p>
+                    </article>
+                    <form class="interview-answer-form" id="interviewAnswerForm">
+                        <textarea id="interviewAnswerInput" rows="7" maxlength="8000" placeholder="用面试口吻回答这道题..." required></textarea>
+                        <button class="primary-button" id="submitInterviewAnswerButton" type="submit">提交回答</button>
+                    </form>
+                    <article class="interview-feedback" id="interviewFeedback" hidden>
+                        <div class="feedback-score"><span>本轮得分</span><strong id="interviewScore">0</strong></div>
+                        <div class="feedback-grid" id="interviewScoreGrid"></div>
+                        <div class="feedback-section"><h3>评分依据</h3><p id="scoreReason"></p></div>
+                        <div class="feedback-section"><h3>已覆盖知识点</h3><p id="coveredKnowledge"></p></div>
+                        <div class="feedback-section"><h3>缺失知识点</h3><p id="missingKnowledge"></p></div>
+                        <div class="feedback-section"><h3>本次回答的具体不足</h3><div id="interviewShortcomings"></div></div>
+                        <div class="feedback-section"><h3>参考回答</h3><pre class="reference-answer" id="interviewRecommendedAnswer"></pre></div>
+                        <div class="feedback-section"><h3>常见误解</h3><div id="interviewMisconceptions"></div></div>
+                        <div class="feedback-section"><h3>改进建议</h3><div id="interviewSuggestions"></div></div>
+                        <p class="follow-up-progress" id="followUpProgress"></p>
+                        <p class="follow-up-hint" id="followUpHint"></p>
+                        <button class="primary-button" id="nextInterviewButton" type="button">继续</button>
+                    </article>
+                    <article class="interview-report" id="interviewReport" hidden>
+                        <div class="interview-toolbar"><div><span class="eyebrow">SESSION REPORT</span><strong>本次面试总结</strong></div></div>
+                        <div class="report-score"><span>总分</span><strong id="reportTotalScore">0</strong></div>
+                        <div class="feedback-section"><h3>领域得分</h3><div id="reportDomainScores"></div></div>
+                        <div class="feedback-section"><h3>主要薄弱知识点</h3><p id="reportWeakPoints"></p></div>
+                        <div class="feedback-section"><h3>复习建议</h3><p id="reportAdvice"></p></div>
+                    </article>
+                </div>
+            </section>
             <div class="empty-state" id="emptyState">
                 <button class="pet-button" id="petButton" type="button" title="和桌宠打个招呼">
                     <img src="/assets/pet.gif" alt="粉色头发的 my-agent 桌宠">
@@ -68,8 +131,15 @@
         </section>
 
         <footer class="composer-wrap">
+            <div class="attachment-selection" id="attachmentSelection" hidden>
+                <span class="attachment-name" id="attachmentName"></span>
+                <button class="attachment-remove" id="attachmentRemove" type="button" title="移除附件" aria-label="移除附件">×</button>
+            </div>
             <form class="composer" id="chatForm">
-                <textarea id="messageInput" rows="1" maxlength="2000" placeholder="输入你的 Java 面试问题..." aria-label="聊天内容" required></textarea>
+                <input id="attachmentInput" type="file" hidden
+                       accept=".png,.jpg,.jpeg,.webp,.txt,.md,.pdf,.docx">
+                <button class="attachment-button" id="attachmentButton" type="button" title="添加附件" aria-label="添加附件">&#128206;</button>
+                <textarea id="messageInput" rows="1" maxlength="2000" placeholder="输入你的 Java 面试问题..." aria-label="聊天内容"></textarea>
                 <button class="send-button" id="sendButton" type="submit" title="发送" aria-label="发送消息">↑</button>
             </form>
             <p class="composer-note">回答由 AI 生成，重要内容请结合源码与官方文档验证</p>
@@ -79,6 +149,6 @@
 
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 <div class="toast" id="toast" role="status"></div>
-<script src="/app.js?v=20260822-1"></script>
+<script src="/app.js?v=20260828-1"></script>
 </body>
 </html>

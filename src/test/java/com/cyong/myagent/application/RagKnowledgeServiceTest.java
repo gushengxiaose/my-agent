@@ -46,6 +46,31 @@ class RagKnowledgeServiceTest {
                 .anyMatch(question -> question.id().equals("distributed-system-6")
                         || question.id().equals("redis-5")));
     }
+
+    @Test
+    void shouldNotReuseRedisCacheQuestionForUnknownRedisQuestion() {
+        var result = ragKnowledgeService.retrieveQuestion("redis保存缓存时中文乱码是什么原因");
+
+        assertTrue(result.isEmpty());
+        assertTrue(ragKnowledgeService.retrieveQuestion("Redis 缓存 中文乱码是什么原因").isEmpty());
+    }
+
+    @Test
+    void shouldStillRetrieveKnownRedisQuestionWithSpecificConcept() {
+        var result = ragKnowledgeService.retrieveQuestion("Redis 的缓存穿透怎么解决？");
+
+        assertFalse(result.isEmpty());
+        assertTrue(result.stream().anyMatch(question -> question.id().equals("redis-4")));
+    }
+
+    @Test
+    void shouldRetrieveKnownRedisTitleQuestion() {
+        var result = ragKnowledgeService.retrieveQuestion("Redis 为什么这么快？");
+
+        assertFalse(result.isEmpty());
+        assertEquals("redis-1", result.get(0).id());
+    }
+
     @Test
     void shouldRetrieveThreadPoolForThreadPoolQuery() {
         var result = ragKnowledgeService.retrieveQuestion("线程池的核心参数有哪些？");

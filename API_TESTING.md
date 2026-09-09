@@ -148,3 +148,26 @@ Content-Type: application/json
   "helpful": true
 }
 ```
+
+## 6. 审核 AI 生成知识
+
+题库未命中时，系统会把千问生成的题目保存为 `PENDING_REVIEW`，不会自动写入默认 RAG 索引。可以在 Swagger 中先查询待审核内容：
+
+```text
+GET /api/knowledge/generated/pending
+```
+
+审核通过并发布：
+
+```text
+POST /api/knowledge/generated/{id}/approve
+Content-Type: application/json
+```
+
+```json
+{
+  "reviewer": "your-name"
+}
+```
+
+拒绝候选内容时，把路径中的 `approve` 改为 `reject`。只有 `approve` 成功后，知识才会写入 Qdrant 并参与默认检索。

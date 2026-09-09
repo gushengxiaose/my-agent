@@ -1,8 +1,13 @@
 package com.cyong.myagent.infrastructure.persistence;
 
 import com.cyong.myagent.domain.InterviewQuestion;
+import com.cyong.myagent.application.GeneratedKnowledgeReview;
+import com.cyong.myagent.application.KnowledgeAlreadyReviewedException;
+import com.cyong.myagent.application.KnowledgeReviewStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -45,6 +50,16 @@ public class GeneratedKnowledgeEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private KnowledgeReviewStatus status;
+
+    @Column(name = "reviewed_by", length = 120)
+    private String reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
     protected GeneratedKnowledgeEntity() {
     }
 
@@ -59,6 +74,31 @@ public class GeneratedKnowledgeEntity {
         this.shortAnswer = question.shortAnswer();
         this.detailedAnswer = question.detailedAnswer();
         this.createdAt = createdAt;
+        this.status = KnowledgeReviewStatus.PENDING_REVIEW;
+    }
+
+    public void approve(String reviewer, Instant reviewedAt) {
+        ensurePending();
+        this.status = KnowledgeReviewStatus.APPROVED;
+        this.reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+    }
+
+    public void reject(String reviewer, Instant reviewedAt) {
+        ensurePending();
+        this.status = KnowledgeReviewStatus.REJECTED;
+        this.reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+    }
+
+    public KnowledgeReviewStatus getStatus() {
+        return status;
+    }
+
+    private void ensurePending() {
+        if (status != KnowledgeReviewStatus.PENDING_REVIEW) {
+            throw new KnowledgeAlreadyReviewedException(status);
+        }
     }
 
     public InterviewQuestion toDomain() {
@@ -74,6 +114,22 @@ public class GeneratedKnowledgeEntity {
                 shortAnswer,
                 detailedAnswer,
                 true
+        );
+    }
+
+    public GeneratedKnowledgeReview toReview() {
+        return new GeneratedKnowledgeReview(
+                id,
+                title,
+                category,
+                shortAnswer,
+                detailedAnswer,
+                split(tagsCsv),
+                split(keywordsCsv),
+                status,
+                createdAt,
+                reviewedBy,
+                reviewedAt
         );
     }
 

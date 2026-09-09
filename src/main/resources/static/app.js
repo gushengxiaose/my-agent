@@ -59,6 +59,42 @@ const elements = {
     clearHistoryButton: document.querySelector("#clearHistoryButton"),
     historyList: document.querySelector("#historyList"),
     sidebarResizer: document.querySelector("#sidebarResizer"),
+    startInterviewButton: document.querySelector("#startInterviewButton"),
+    interviewWorkspace: document.querySelector("#interviewWorkspace"),
+    interviewSetup: document.querySelector("#interviewSetup"),
+    interviewActive: document.querySelector("#interviewActive"),
+    interviewForm: document.querySelector("#interviewForm"),
+    interviewRole: document.querySelector("#interviewRole"),
+    interviewDirection: document.querySelector("#interviewDirection"),
+    interviewDifficulty: document.querySelector("#interviewDifficulty"),
+    interviewTotalQuestions: document.querySelector("#interviewTotalQuestions"),
+    interviewProgress: document.querySelector("#interviewProgress"),
+    interviewProgressBar: document.querySelector("#interviewProgressBar"),
+    interviewQuestionMeta: document.querySelector("#interviewQuestionMeta"),
+    interviewQuestionTitle: document.querySelector("#interviewQuestionTitle"),
+    interviewQuestionText: document.querySelector("#interviewQuestionText"),
+    interviewAnswerForm: document.querySelector("#interviewAnswerForm"),
+    interviewAnswerInput: document.querySelector("#interviewAnswerInput"),
+    submitInterviewAnswerButton: document.querySelector("#submitInterviewAnswerButton"),
+    interviewFeedback: document.querySelector("#interviewFeedback"),
+    interviewScore: document.querySelector("#interviewScore"),
+    interviewScoreGrid: document.querySelector("#interviewScoreGrid"),
+    scoreReason: document.querySelector("#scoreReason"),
+    coveredKnowledge: document.querySelector("#coveredKnowledge"),
+    missingKnowledge: document.querySelector("#missingKnowledge"),
+    interviewShortcomings: document.querySelector("#interviewShortcomings"),
+    interviewRecommendedAnswer: document.querySelector("#interviewRecommendedAnswer"),
+    interviewMisconceptions: document.querySelector("#interviewMisconceptions"),
+    interviewSuggestions: document.querySelector("#interviewSuggestions"),
+    followUpProgress: document.querySelector("#followUpProgress"),
+    followUpHint: document.querySelector("#followUpHint"),
+    nextInterviewButton: document.querySelector("#nextInterviewButton"),
+    finishInterviewButton: document.querySelector("#finishInterviewButton"),
+    interviewReport: document.querySelector("#interviewReport"),
+    reportTotalScore: document.querySelector("#reportTotalScore"),
+    reportDomainScores: document.querySelector("#reportDomainScores"),
+    reportWeakPoints: document.querySelector("#reportWeakPoints"),
+    reportAdvice: document.querySelector("#reportAdvice"),
     conversationTitle: document.querySelector("#conversationTitle"),
     conversationSubtitle: document.querySelector("#conversationSubtitle"),
     modeButtons: [...document.querySelectorAll("[data-mode]")],
@@ -69,6 +105,11 @@ const elements = {
     petButton: document.querySelector("#petButton"),
     form: document.querySelector("#chatForm"),
     input: document.querySelector("#messageInput"),
+    attachmentInput: document.querySelector("#attachmentInput"),
+    attachmentButton: document.querySelector("#attachmentButton"),
+    attachmentSelection: document.querySelector("#attachmentSelection"),
+    attachmentName: document.querySelector("#attachmentName"),
+    attachmentRemove: document.querySelector("#attachmentRemove"),
     sendButton: document.querySelector("#sendButton"),
     toast: document.querySelector("#toast")
 };
@@ -80,6 +121,10 @@ let isSending = false;
 let toastTimer;
 let sidebarResizeState = null;
 let collapsedHistoryGroups = loadCollapsedHistoryGroups();
+let interviewSession = null;
+let interviewOpen = false;
+let interviewSubmitting = false;
+let pendingAttachment = null;
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -127,11 +172,205 @@ function currentConversation() {
 }
 
 function startNewConversation() {
+    closeInterviewWorkspace();
     activeConversationId = null;
     selectedMode = DEFAULT_MODE;
     render();
     closeSidebar();
     elements.input.focus();
+}
+
+function openInterviewWorkspace() {
+    if (isSending || interviewSubmitting) {
+        showToast("请等待当前请求完成");
+        return;
+    }
+    interviewOpen = true;
+    clearInterviewEvaluation();
+    elements.emptyState.classList.add("hidden");
+    elements.messages.classList.remove("visible");
+    elements.interviewWorkspace.hidden = false;
+    renderInterviewWorkspace();
+}
+
+function closeInterviewWorkspace() {
+    interviewOpen = false;
+    interviewSession = null;
+    elements.interviewWorkspace.hidden = true;
+    clearInterviewEvaluation();
+    renderMessages();
+}
+
+async function createInterview(event) {
+    event.preventDefault();
+    interviewSubmitting = true;
+    try {
+        interviewSession = await requestJson("/api/interview/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                targetRole: elements.interviewRole.value.trim(),
+                direction: elements.interviewDirection.value.trim(),
+                difficulty: elements.interviewDifficulty.value,
+                totalQuestions: Number(elements.interviewTotalQuestions.value)
+            })
+        });
+        renderInterviewWorkspace();
+    } catch (error) {
+        showToast(error.message || "创建面试失败");
+    } finally {
+        interviewSubmitting = false;
+    }
+}
+
+async function submitInterviewAnswer(event) {
+    event.preventDefault();
+    if (!interviewSession || interviewSubmitting) return;
+    const answer = elements.interviewAnswerInput.value.trim();
+    if (!answer) return;
+    interviewSubmitting = true;
+    elements.submitInterviewAnswerButton.disabled = true;
+    try {
+        const result = await requestJson(`/api/interview/sessions/${interviewSession.id}/answer`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ answer })
+        });
+        interviewSession = result.session;
+        renderInterviewEvaluation(result.evaluation);
+        if (result.completed) {
+            await loadInterviewReport();
+        }
+        renderInterviewWorkspace();
+    } catch (error) {
+        showToast(error.message || "提交回答失败");
+    } finally {
+        interviewSubmitting = false;
+        elements.submitInterviewAnswerButton.disabled = false;
+    }
+}
+
+async function nextInterviewQuestion() {
+    if (!interviewSession || interviewSubmitting) return;
+    interviewSubmitting = true;
+    try {
+        interviewSession = await requestJson(`/api/interview/sessions/${interviewSession.id}/next`, { method: "POST" });
+        clearInterviewEvaluation();
+        renderInterviewWorkspace();
+    } catch (error) {
+        showToast(error.message || "获取下一题失败");
+    } finally {
+        interviewSubmitting = false;
+    }
+}
+
+async function finishInterview() {
+    if (!interviewSession || interviewSubmitting) return;
+    interviewSubmitting = true;
+    try {
+        interviewSession = await requestJson(`/api/interview/sessions/${interviewSession.id}/finish`, { method: "POST" });
+        await loadInterviewReport();
+        renderInterviewWorkspace();
+    } catch (error) {
+        showToast(error.message || "生成面试报告失败");
+    } finally {
+        interviewSubmitting = false;
+    }
+}
+
+async function loadInterviewReport() {
+    const report = await requestJson(`/api/interview/sessions/${interviewSession.id}/report`);
+    interviewSession.report = report;
+}
+
+function renderInterviewWorkspace() {
+    if (!interviewOpen) return;
+    elements.interviewSetup.hidden = Boolean(interviewSession);
+    elements.interviewActive.hidden = !interviewSession;
+    if (!interviewSession) return;
+
+    const question = interviewSession.currentQuestion;
+    elements.interviewProgress.textContent = `第 ${interviewSession.answeredQuestions} / ${interviewSession.totalQuestions} 题`;
+    elements.interviewProgressBar.style.width = `${interviewSession.progressPercent}%`;
+    elements.interviewQuestionMeta.textContent = `${question?.category ?? "Java"} · ${question?.difficulty ?? ""}${question?.followUp ? " · 针对性追问" : ""}`;
+    elements.interviewQuestionTitle.textContent = question?.title ?? "面试已结束";
+    elements.interviewQuestionText.textContent = question?.questionText ?? "请查看下方总结报告。";
+    elements.interviewAnswerForm.hidden = Boolean(interviewSession.status === "COMPLETED");
+    elements.finishInterviewButton.hidden = interviewSession.status === "COMPLETED";
+    if (interviewSession.report) renderInterviewReport(interviewSession.report);
+}
+
+function renderInterviewEvaluation(evaluation) {
+    const current = interviewSession?.currentQuestion;
+    const safeEvaluation = evaluation ?? {};
+    const list = value => Array.isArray(value) ? value.filter(Boolean) : [];
+    const renderList = (container, values, emptyText) => {
+        container.replaceChildren();
+        const items = list(values);
+        if (items.length === 0) {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = emptyText;
+            container.append(paragraph);
+            return;
+        }
+        items.forEach(value => {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = value;
+            container.append(paragraph);
+        });
+    };
+    elements.interviewFeedback.hidden = false;
+    elements.interviewScore.textContent = safeEvaluation.totalScore ?? 0;
+    elements.interviewScoreGrid.replaceChildren();
+    [["正确性", safeEvaluation.correctness], ["完整性", safeEvaluation.completeness], ["原理深度", safeEvaluation.principleDepth], ["面试表达", safeEvaluation.expression]]
+        .forEach(([label, score]) => {
+            const item = document.createElement("span");
+            item.textContent = `${label} ${score}`;
+            elements.interviewScoreGrid.append(item);
+        });
+    elements.scoreReason.textContent = safeEvaluation.scoreReason || "暂无评分依据，请重新提交后查看详细评价。";
+    elements.coveredKnowledge.textContent = list(safeEvaluation.coveredKnowledgePoints).join("、") || "暂未覆盖明确知识点";
+    elements.missingKnowledge.textContent = list(safeEvaluation.missingKnowledgePoints).join("、") || "没有明显缺失";
+    renderList(elements.interviewShortcomings, safeEvaluation.shortcomings,
+        "暂无具体不足记录。请结合评分依据检查回答中的原理、边界和场景。");
+    elements.interviewRecommendedAnswer.textContent = safeEvaluation.recommendedAnswer || "暂无参考回答。";
+    renderList(elements.interviewMisconceptions, safeEvaluation.misconceptions, "未识别到明显误解。");
+    renderList(elements.interviewSuggestions, safeEvaluation.suggestions, "暂无额外改进建议。");
+    const maxFollowUps = current?.maxFollowUps ?? 2;
+    const usedFollowUps = current?.followUp ? (current.followUpCount ?? 0) : 0;
+    const atFollowUpLimit = usedFollowUps >= maxFollowUps;
+    if (atFollowUpLimit) {
+        elements.followUpProgress.textContent = "本题追问 " + usedFollowUps + " / " + maxFollowUps
+            + "，已达到追问上限。";
+        elements.followUpHint.textContent = "本题追问次数已达上限，将进入下一题。";
+    } else if (safeEvaluation.needsFollowUp) {
+        const nextFollowUp = Math.min(maxFollowUps, usedFollowUps + 1);
+        elements.followUpProgress.textContent = "本题追问 " + usedFollowUps + " / " + maxFollowUps
+            + "，下一步将进行第 " + nextFollowUp + " 次追问。";
+        elements.followUpHint.textContent = "建议追问：" + (safeEvaluation.recommendedFollowUpQuestion
+            || "请进一步说明原理、边界条件和实际场景。");
+    } else {
+        elements.followUpProgress.textContent = "本题追问 " + usedFollowUps + " / " + maxFollowUps + "。";
+        elements.followUpHint.textContent = "当前题目评价已完成，可以继续下一题。";
+    }
+    elements.nextInterviewButton.hidden = interviewSession.status === "COMPLETED";
+    elements.nextInterviewButton.textContent = safeEvaluation.needsFollowUp && !atFollowUpLimit
+        ? "开始追问" : "继续下一题";
+}
+
+function clearInterviewEvaluation() {
+    elements.interviewFeedback.hidden = true;
+    elements.interviewReport.hidden = true;
+    elements.interviewAnswerInput.value = "";
+}
+
+function renderInterviewReport(report) {
+    elements.interviewReport.hidden = false;
+    elements.reportTotalScore.textContent = report.totalScore;
+    elements.reportDomainScores.textContent = Object.entries(report.domainScores)
+        .map(([domain, score]) => `${domain}: ${score}`).join("  ·  ") || "暂无领域数据";
+    elements.reportWeakPoints.textContent = report.weakKnowledgePoints.join("、") || "暂无明显薄弱点";
+    elements.reportAdvice.textContent = report.nextTrainingAdvice;
 }
 
 async function ensureConversation(firstMessage) {
@@ -420,10 +659,16 @@ function createMessageElement(message) {
     if (message.role === "assistant") {
         const answerContent = document.createElement("div");
         answerContent.className = "answer-content markdown-body";
-        if (message.pending) {
+        if (message.pending && !message.content) {
             answerContent.append(createTypingIndicator());
         } else {
             answerContent.innerHTML = renderMarkdown(message.content || "");
+            if (message.streaming) {
+                const cursor = document.createElement("span");
+                cursor.className = "streaming-cursor";
+                cursor.setAttribute("aria-hidden", "true");
+                answerContent.append(cursor);
+            }
         }
         body.append(label, answerContent);
     } else {
@@ -440,6 +685,11 @@ function createMessageElement(message) {
         } else {
             body.append(label, bubble);
         }
+    }
+
+    if (message.role === "assistant" && Array.isArray(message.progress)
+        && message.progress.length > 0) {
+        body.append(createProgressPanel(message));
     }
 
     if (Array.isArray(message.references) && message.references.length > 0) {
@@ -496,6 +746,32 @@ function createMessageElement(message) {
     return row;
 }
 
+function createProgressPanel(message) {
+    const panel = document.createElement("div");
+    panel.className = "response-progress";
+    const heading = document.createElement("div");
+    heading.className = "response-progress-heading";
+    heading.textContent = message.pending || message.streaming ? "处理进度" : "处理完成";
+    panel.append(heading);
+
+    const list = document.createElement("div");
+    list.className = "response-progress-list";
+    message.progress.forEach(item => {
+        const row = document.createElement("div");
+        row.className = `response-progress-item ${item.status || "done"}`;
+        const marker = document.createElement("span");
+        marker.className = "response-progress-marker";
+        marker.textContent = item.status === "active" ? "·" : "✓";
+        marker.setAttribute("aria-hidden", "true");
+        const text = document.createElement("span");
+        text.textContent = item.message;
+        row.append(marker, text);
+        list.append(row);
+    });
+    panel.append(list);
+    return panel;
+}
+
 function createFeedbackButton(message, helpful, text) {
     const button = document.createElement("button");
     button.type = "button";
@@ -531,7 +807,8 @@ async function submitFeedback(message, helpful) {
 
 async function sendMessage(rawMessage) {
     const message = rawMessage.trim();
-    if (!message || isSending) {
+    const attachment = pendingAttachment;
+    if ((!message && !attachment) || isSending) {
         return;
     }
 
@@ -539,24 +816,37 @@ async function sendMessage(rawMessage) {
     elements.input.value = "";
     resizeTextarea();
     elements.sendButton.disabled = true;
+    elements.attachmentButton.disabled = true;
+    elements.attachmentRemove.disabled = true;
 
     let conversation = null;
     let pendingMessage = null;
     try {
-        conversation = await ensureConversation(message);
-        conversation.messages.push({ id: createId(), role: "user", content: message });
-        pendingMessage = { id: createId(), role: "assistant", content: "正在思考...", pending: true };
+        const userContent = attachment
+            ? `[附件：${attachment.name}]${message ? `\n${message}` : ""}`
+            : message;
+        conversation = await ensureConversation(message || attachment.name);
+        conversation.messages.push({ id: createId(), role: "user", content: userContent });
+        pendingMessage = {
+            id: createId(),
+            role: "assistant",
+            content: "",
+            pending: true,
+            progress: [{ stage: "starting", message: attachment ? "正在准备识别附件" : "正在连接回答服务", status: "active" }]
+        };
         conversation.messages.push(pendingMessage);
         render();
 
-        const body = await requestJson(`/api/conversations/${conversation.id}/chat`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message })
-        });
+        let body;
+        if (attachment) {
+            body = await streamAttachment(conversation.id, attachment, message, pendingMessage);
+        } else {
+            body = await streamConversation(conversation.id, message, pendingMessage);
+        }
 
         pendingMessage.pending = false;
-        pendingMessage.content = body.answer || "模型没有返回有效内容，请稍后再试。";
+        pendingMessage.streaming = false;
+        pendingMessage.content = pendingMessage.content || body.answer || "模型没有返回有效内容，请稍后再试。";
         pendingMessage.references = Array.isArray(body.references) ? body.references : [];
         pendingMessage.aiGenerated = Boolean(body.aiGenerated);
 
@@ -567,10 +857,17 @@ async function sendMessage(rawMessage) {
         if (savedAssistant && body.runId) {
             savedAssistant.runId = body.runId;
         }
+        if (attachment) {
+            clearPendingAttachment();
+        }
     } catch (error) {
+        if (attachment) {
+            elements.input.value = message;
+            resizeTextarea();
+        }
         if (pendingMessage) {
             pendingMessage.pending = false;
-            pendingMessage.content = "连接服务失败，请确认 MySQL、Redis 和后端已经启动。";
+            pendingMessage.content = error.message || "请求失败，请检查后端服务。";
             pendingMessage.error = true;
         }
         showToast(error.message || "请求失败");
@@ -578,9 +875,207 @@ async function sendMessage(rawMessage) {
     } finally {
         isSending = false;
         elements.sendButton.disabled = false;
+        elements.attachmentButton.disabled = false;
+        elements.attachmentRemove.disabled = false;
         render();
         elements.input.focus();
     }
+}
+
+function streamConversation(conversationId, message, pendingMessage) {
+    return streamSseRequest(
+        `/api/conversations/${encodeURIComponent(conversationId)}/chat/stream`,
+        JSON.stringify({ message }),
+        "application/json",
+        pendingMessage
+    );
+}
+
+function streamAttachment(conversationId, file, instruction, pendingMessage) {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("instruction", instruction || "");
+    formData.append("conversationId", conversationId);
+    return streamSseRequest(
+        "/api/attachments/analyze/stream",
+        formData,
+        null,
+        pendingMessage
+    );
+}
+
+function streamSseRequest(url, requestBody, requestContentType, pendingMessage) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        let sseBuffer = "";
+        let consumedLength = 0;
+        let donePayload = null;
+        let streamError = null;
+        let typingChain = Promise.resolve();
+
+        const consumeResponse = () => {
+            const nextText = xhr.responseText.slice(consumedLength);
+            consumedLength = xhr.responseText.length;
+            if (nextText) {
+                sseBuffer += nextText;
+                consumeSseBuffer(false);
+            }
+        };
+
+        const consumeSseBuffer = flush => {
+            let separator;
+            while ((separator = sseBuffer.search(/\r?\n\r?\n/)) >= 0) {
+                const block = sseBuffer.slice(0, separator);
+                const separatorText = sseBuffer.slice(separator).match(/^\r?\n\r?\n/)[0];
+                sseBuffer = sseBuffer.slice(separator + separatorText.length);
+                dispatchSseBlock(block);
+            }
+            if (flush && sseBuffer.trim()) {
+                dispatchSseBlock(sseBuffer);
+                sseBuffer = "";
+            }
+        };
+
+        const dispatchSseBlock = block => {
+            let eventName = "message";
+            const dataLines = [];
+            block.split(/\r?\n/).forEach(line => {
+                if (line.startsWith("event:")) {
+                    eventName = line.slice(6).trim();
+                } else if (line.startsWith("data:")) {
+                    dataLines.push(line.slice(5).trimStart());
+                }
+            });
+            if (dataLines.length === 0) return;
+
+            let payload;
+            try {
+                payload = JSON.parse(dataLines.join("\n"));
+            } catch (error) {
+                streamError = new Error("流式回答格式无法解析");
+                return;
+            }
+
+            if (eventName === "phase") {
+                appendProgress(pendingMessage, payload.stage, payload.message);
+                render();
+            } else if (eventName === "answer") {
+                pendingMessage.pending = false;
+                pendingMessage.streaming = true;
+                typingChain = typingChain.then(() => typeAnswerText(pendingMessage, payload.content || ""));
+            } else if (eventName === "done") {
+                donePayload = payload;
+                markProgressCompleted(pendingMessage);
+            } else if (eventName === "error") {
+                streamError = new Error(payload.message || "回答生成失败");
+            }
+        };
+
+        xhr.onprogress = consumeResponse;
+        xhr.onload = async () => {
+            if (xhr.status < 200 || xhr.status >= 300) {
+                reject(new Error(readXhrError(xhr)));
+                return;
+            }
+            consumeResponse();
+            consumeSseBuffer(true);
+            try {
+                await typingChain;
+            } catch (error) {
+                reject(error);
+                return;
+            }
+            if (streamError) {
+                reject(streamError);
+                return;
+            }
+            if (!donePayload) {
+                reject(new Error("流式回答未正常结束"));
+                return;
+            }
+            pendingMessage.pending = false;
+            pendingMessage.streaming = false;
+            render();
+            resolve(donePayload);
+        };
+        xhr.onerror = () => reject(new Error("无法连接回答服务"));
+        xhr.onabort = () => reject(new Error("回答请求已取消"));
+        xhr.open("POST", url, true);
+        if (requestContentType) {
+            xhr.setRequestHeader("Content-Type", requestContentType);
+        }
+        xhr.setRequestHeader("Accept", "text/event-stream");
+        xhr.send(requestBody);
+    });
+}
+
+function appendProgress(message, stage, text) {
+    if (!Array.isArray(message.progress)) {
+        message.progress = [];
+    }
+    message.progress.forEach(item => item.status = "done");
+    message.progress.push({ stage: stage || "processing", message: text || "正在处理", status: "active" });
+}
+
+function markProgressCompleted(message) {
+    if (!Array.isArray(message.progress)) return;
+    message.progress.forEach(item => item.status = "done");
+}
+
+function typeAnswerText(message, text) {
+    const characters = Array.from(String(text));
+    let index = 0;
+    return new Promise(resolve => {
+        const typeNext = () => {
+            if (index >= characters.length) {
+                resolve();
+                return;
+            }
+            message.content += characters.slice(index, index + 2).join("");
+            index += 2;
+            render();
+            window.setTimeout(typeNext, 18);
+        };
+        typeNext();
+    });
+}
+
+function readXhrError(xhr) {
+    try {
+        const body = JSON.parse(xhr.responseText || "{}");
+        return body.detail || body.message || `请求失败（${xhr.status}）`;
+    } catch {
+        return `请求失败（${xhr.status}）`;
+    }
+}
+
+function selectAttachment(file) {
+    if (!file) {
+        return;
+    }
+    const extension = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+    const supported = new Set(["png", "jpg", "jpeg", "webp", "txt", "md", "pdf", "docx"]);
+    if (!supported.has(extension)) {
+        showToast("仅支持 PNG、JPG、WebP、TXT、MD、PDF 和 DOCX 文件");
+        elements.attachmentInput.value = "";
+        return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+        showToast("文件不能超过 10 MB");
+        elements.attachmentInput.value = "";
+        return;
+    }
+    pendingAttachment = file;
+    elements.attachmentName.textContent = file.name;
+    elements.attachmentSelection.hidden = false;
+    elements.input.focus();
+}
+
+function clearPendingAttachment() {
+    pendingAttachment = null;
+    elements.attachmentInput.value = "";
+    elements.attachmentName.textContent = "";
+    elements.attachmentSelection.hidden = true;
 }
 
 function createId() {
@@ -954,6 +1449,16 @@ elements.form.addEventListener("submit", event => {
     event.preventDefault();
     sendMessage(elements.input.value);
 });
+
+elements.attachmentButton.addEventListener("click", () => elements.attachmentInput.click());
+elements.attachmentInput.addEventListener("change", () => selectAttachment(elements.attachmentInput.files?.[0]));
+elements.attachmentRemove.addEventListener("click", clearPendingAttachment);
+
+elements.startInterviewButton.addEventListener("click", openInterviewWorkspace);
+elements.interviewForm.addEventListener("submit", createInterview);
+elements.interviewAnswerForm.addEventListener("submit", submitInterviewAnswer);
+elements.nextInterviewButton.addEventListener("click", nextInterviewQuestion);
+elements.finishInterviewButton.addEventListener("click", finishInterview);
 
 elements.input.addEventListener("input", resizeTextarea);
 elements.input.addEventListener("keydown", event => {

@@ -39,6 +39,12 @@ spring:
     enabled: true
 
 my-agent:
+  attachments:
+    max-file-size: 10MB
+    max-extracted-characters: 60000
+    max-imported-questions: 30
+    recommendation-limit: 10
+    vision-model: qwen-vl-plus
   evaluation:
     runtime-report-path: target/evaluation/AI_EVALUATION_RUNTIME.md
   memory:

@@ -438,12 +438,259 @@ body.is-resizing * {
     box-shadow: 0 1px 4px rgba(30, 32, 37, 0.12);
 }
 
+.outline-button,
+.primary-button {
+    min-height: 34px;
+    padding: 0 13px;
+    border: 1px solid #d6d9df;
+    border-radius: 6px;
+    color: #5f6570;
+    background: #ffffff;
+    font-size: 12px;
+}
+
+.outline-button:hover {
+    border-color: #d96f87;
+    color: #b52d4e;
+}
+
+.primary-button {
+    border-color: var(--accent);
+    color: #ffffff;
+    background: var(--accent);
+}
+
+.primary-button:hover:not(:disabled) {
+    background: var(--accent-strong);
+}
+
+.primary-button:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
 .message-area {
+    position: relative;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: #fbfbfc;
     scroll-behavior: smooth;
+}
+
+.interview-workspace {
+    width: min(850px, calc(100% - 48px));
+    min-height: 100%;
+    margin: 0 auto;
+    padding: 34px 0 60px;
+}
+
+.interview-workspace[hidden] {
+    display: none;
+}
+
+.interview-heading {
+    padding: 12px 0 18px;
+    border-bottom: 1px solid var(--line);
+}
+
+.interview-heading h1 {
+    margin: 8px 0;
+    font-size: 24px;
+}
+
+.interview-heading p,
+.interview-question-card p,
+.feedback-section p,
+.report-score span {
+    color: var(--muted);
+    line-height: 1.7;
+}
+
+.eyebrow {
+    color: var(--accent-strong);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+}
+
+.interview-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+    margin-top: 22px;
+}
+
+.interview-form label {
+    display: grid;
+    gap: 6px;
+    color: #666c75;
+    font-size: 12px;
+}
+
+.interview-form input,
+.interview-form select,
+.interview-answer-form textarea {
+    width: 100%;
+    padding: 10px 11px;
+    border: 1px solid #d3d6dc;
+    border-radius: 6px;
+    outline: 0;
+    color: var(--text);
+    background: #ffffff;
+    font: inherit;
+}
+
+.interview-form input:focus,
+.interview-form select:focus,
+.interview-answer-form textarea:focus {
+    border-color: #dc7890;
+    box-shadow: 0 0 0 3px rgba(232, 79, 112, 0.1);
+}
+
+.interview-form .primary-button {
+    align-self: end;
+    justify-self: start;
+}
+
+.interview-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.interview-toolbar strong {
+    display: block;
+    margin-top: 5px;
+    font-size: 15px;
+}
+
+.progress-track {
+    height: 5px;
+    margin: 14px 0 20px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: #e7e9ed;
+}
+
+.progress-track span {
+    display: block;
+    height: 100%;
+    background: var(--teal);
+    transition: width 180ms ease;
+}
+
+.interview-question-card,
+.interview-feedback,
+.interview-report {
+    margin-bottom: 16px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #ffffff;
+}
+
+.question-meta {
+    color: var(--accent-strong);
+    font-size: 11px;
+}
+
+.interview-question-card h2 {
+    margin: 9px 0 5px;
+    font-size: 19px;
+    line-height: 1.45;
+}
+
+.interview-answer-form {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.interview-answer-form .primary-button {
+    justify-self: end;
+}
+
+.feedback-score,
+.report-score {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    color: var(--muted);
+}
+
+.feedback-score strong,
+.report-score strong {
+    color: var(--accent-strong);
+    font-size: 32px;
+}
+
+.feedback-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+    margin: 12px 0 16px;
+}
+
+.feedback-grid span {
+    padding: 8px;
+    color: #5f6570;
+    background: #f5f6f8;
+    font-size: 11px;
+    text-align: center;
+}
+
+.feedback-section {
+    margin-top: 14px;
+}
+
+.feedback-section h3 {
+    margin: 0 0 5px;
+    color: #454a53;
+    font-size: 13px;
+}
+
+.feedback-section p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.feedback-section > div > p {
+    margin: 0 0 7px;
+}
+
+.feedback-section > div > p:last-child {
+    margin-bottom: 0;
+}
+
+.reference-answer {
+    margin: 0;
+    padding: 12px;
+    overflow-x: auto;
+    border-left: 3px solid var(--teal);
+    color: #4d535d;
+    background: #f7f8fa;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.75;
+    white-space: pre-wrap;
+}
+
+.follow-up-progress {
+    margin: 15px 0 0;
+    color: #686e78;
+    font-size: 12px;
+}
+
+.follow-up-hint {
+    margin: 14px 0;
+    color: #8b6b32;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.interview-feedback > .primary-button {
+    margin-top: 8px;
 }
 
 .empty-state {
@@ -602,6 +849,71 @@ body.is-resizing * {
 
 .message.assistant .answer-content:empty {
     min-height: 26px;
+}
+
+.streaming-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 3px;
+    vertical-align: -0.15em;
+    background: var(--accent);
+    animation: streaming-cursor-blink 800ms step-end infinite;
+}
+
+@keyframes streaming-cursor-blink {
+    50% { opacity: 0; }
+}
+
+.response-progress {
+    width: min(100%, 390px);
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-left: 2px solid #dfe2e7;
+    color: #7b818b;
+    background: #f7f8fa;
+    font-size: 11px;
+}
+
+.response-progress-heading {
+    margin-bottom: 5px;
+    color: #5d636d;
+    font-weight: 600;
+}
+
+.response-progress-list {
+    display: grid;
+    gap: 4px;
+}
+
+.response-progress-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 17px;
+}
+
+.response-progress-marker {
+    display: inline-grid;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    place-items: center;
+    border-radius: 50%;
+    color: #ffffff;
+    background: #9da3ad;
+    font-size: 11px;
+    line-height: 1;
+}
+
+.response-progress-item.active .response-progress-marker {
+    color: #ffffff;
+    background: var(--accent);
+    animation: progress-marker-pulse 1000ms ease-in-out infinite;
+}
+
+@keyframes progress-marker-pulse {
+    50% { opacity: 0.45; }
 }
 
 .user-message-collapse {
@@ -1008,6 +1320,50 @@ body.is-resizing * {
     background: #ffffff;
 }
 
+.attachment-selection {
+    display: flex;
+    width: min(850px, 100%);
+    min-height: 32px;
+    margin: 0 auto 8px;
+    align-items: center;
+    gap: 8px;
+    color: #555b64;
+    font-size: 12px;
+}
+
+.attachment-selection[hidden] {
+    display: none;
+}
+
+.attachment-name {
+    max-width: min(520px, calc(100% - 40px));
+    padding: 5px 8px;
+    overflow: hidden;
+    border: 1px solid #d9dce1;
+    border-radius: 5px;
+    background: #f7f8fa;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.attachment-remove {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 4px;
+    color: #737983;
+    background: transparent;
+    font-size: 18px;
+}
+
+.attachment-remove:hover:not(:disabled) {
+    color: var(--accent-strong);
+    background: #fff0f4;
+}
+
 .composer {
     display: flex;
     width: min(850px, 100%);
@@ -1041,6 +1397,31 @@ body.is-resizing * {
 
 .composer textarea::placeholder {
     color: #9ba0a8;
+}
+
+.attachment-button {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 5px;
+    color: #6e747d;
+    background: transparent;
+    font-size: 20px;
+}
+
+.attachment-button:hover:not(:disabled) {
+    color: var(--accent-strong);
+    background: #fff0f4;
+}
+
+.attachment-button:disabled,
+.attachment-remove:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
 }
 
 .send-button {
@@ -1154,6 +1535,20 @@ body.is-resizing * {
         padding: 8px 14px;
     }
 
+    .outline-button {
+        padding: 0 8px;
+    }
+
+    .interview-workspace {
+        width: calc(100% - 24px);
+        padding-top: 20px;
+    }
+
+    .interview-form,
+    .feedback-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+
     .conversation-title span {
         display: none;
     }
@@ -1218,6 +1613,11 @@ body.is-resizing * {
     .mode-switch {
         width: 100%;
         margin-left: 50px;
+    }
+
+    .interview-form,
+    .feedback-grid {
+        grid-template-columns: 1fr;
     }
 
     .mode-switch button {

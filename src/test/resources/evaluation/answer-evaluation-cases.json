@@ -1,0 +1,37 @@
+[
+  {
+    "id": "hashmap-structure",
+    "query": "HashMap 的底层结构是什么？",
+    "expectedReferenceIds": ["java-collection-2"],
+    "forbiddenReferenceIds": ["mysql-1"],
+    "expectedFacts": ["数组", "链表", "红黑树", "负载因子"]
+  },
+  {
+    "id": "thread-pool",
+    "query": "Java 线程池的原理是什么？",
+    "expectedReferenceIds": ["java-concurrency-4"],
+    "forbiddenReferenceIds": ["mysql-1"],
+    "expectedFacts": ["核心线程", "阻塞队列", "拒绝策略"]
+  },
+  {
+    "id": "jvm-memory",
+    "query": "JVM 的内存区域是如何划分的？",
+    "expectedReferenceIds": ["jvm-2"],
+    "forbiddenReferenceIds": ["mysql-1"],
+    "expectedFacts": ["程序计数器", "虚拟机栈", "堆", "元空间"]
+  },
+  {
+    "id": "equals-contract",
+    "query": "== 和 equals() 的区别是什么？",
+    "expectedReferenceIds": ["java-basic-4"],
+    "forbiddenReferenceIds": ["mysql-1"],
+    "expectedFacts": ["基本类型", "引用类型", "hashCode"]
+  },
+  {
+    "id": "spring-ioc",
+    "query": "Spring IoC 是什么？",
+    "expectedReferenceIds": ["spring-2"],
+    "forbiddenReferenceIds": ["mysql-1"],
+    "expectedFacts": ["控制反转", "依赖注入", "Bean"]
+  }
+]

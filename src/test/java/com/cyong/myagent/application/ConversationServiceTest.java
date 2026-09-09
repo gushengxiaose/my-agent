@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -65,6 +66,23 @@ class ConversationServiceTest {
     }
 
     @Test
+    void shouldReportUserVisibleProgressForKnowledgeBaseAnswer() {
+        Conversation conversation = conversation(ConversationMode.INTERVIEW);
+        given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
+        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(List.of());
+        given(conversationRepository.findRecentMessages(CONVERSATION_ID, 20)).willReturn(List.of());
+        given(askQuestionService.ask("HashMap 是什么？"))
+                .willReturn(new ChatAnswer("RAG 回答", List.of(new QuestionReference("hashmap-1", "HashMap"))));
+        List<ConversationProgress> progress = new ArrayList<>();
+
+        conversationService.chat(CONVERSATION_ID, "HashMap 是什么？", progress::add);
+
+        assertEquals(List.of(
+                "understanding", "routing", "retrieval", "persistence"
+        ), progress.stream().map(ConversationProgress::stage).toList());
+    }
+
+    @Test
     void shouldFallBackToQwenWhenInterviewKnowledgeBaseHasNoReference() {
         Conversation conversation = conversation(ConversationMode.INTERVIEW);
         List<ConversationMessage> history = List.of(message(1L, "user", "上一问", NOW.minusSeconds(60)));
@@ -80,6 +98,31 @@ class ConversationServiceTest {
         assertTrue(reply.references().isEmpty());
         verify(qwenChatService).chat("解释一下操作系统死锁", history);
         assertPersistedExchange("解释一下操作系统死锁", "千问回答", List.of());
+    }
+
+    @Test
+    void shouldGenerateAiAnswerInsteadOfReusingPreviousRedisQuestion() {
+        Conversation conversation = conversation(ConversationMode.INTERVIEW);
+        List<ConversationMessage> history = List.of(
+                message(1L, "user", "缓存击穿，缓存穿透，缓存雪崩是什么", NOW.minusSeconds(60)),
+                message(2L, "assistant", "这是旧题库答案", NOW.minusSeconds(59))
+        );
+        String message = "redis保存缓存时中文乱码是什么原因";
+        given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
+        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(history);
+        given(qwenChatService.chat(message, history)).willReturn("AI 生成的 Redis 中文编码排查建议");
+        given(askQuestionService.ask(message)).willReturn(new ChatAnswer("题库未命中", List.of()));
+        List<ConversationProgress> progress = new ArrayList<>();
+
+        ConversationReply reply = conversationService.chat(CONVERSATION_ID, message, progress::add);
+
+        assertEquals("AI 生成的 Redis 中文编码排查建议", reply.answer());
+        assertTrue(reply.aiGenerated());
+        assertTrue(reply.references().isEmpty());
+        assertTrue(progress.stream()
+                .anyMatch(item -> item.message().equals("本地题库未命中，正在调用 AI 生成回答")));
+        verify(qwenChatService).chat(message, history);
+        assertPersistedExchange(message, "AI 生成的 Redis 中文编码排查建议", List.of());
     }
 
     @Test
