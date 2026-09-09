@@ -319,6 +319,12 @@ public class RagKnowledgeService {
             // canonical knowledge term used by the distributed-lock entries.
             terms.add("分布式锁");
         }
+        if (normalizedQuery.contains("原理") || normalizedQuery.contains("底层结构")) {
+            // Chinese intent words are not extracted by TECH_TERM_PATTERN. Keep
+            // them as explicit reranking signals so a principle question beats
+            // nearby questions that merely share the same technology name.
+            terms.add("原理");
+        }
     }
 
     private String metadataValue(Document document, String key) {

@@ -162,7 +162,8 @@ public class InterviewSessionService {
             InterviewEvaluationResult evaluated = evaluateWithContext(run, standardQuestion,
                     turn.getQuestionText(), userAnswer);
             boolean followUpRequired = InterviewFollowUpPolicy.shouldAskFollowUp(
-                    evaluated.evaluation(), followUpsUsed);
+                    evaluated.evaluation(), followUpsUsed)
+                    && !coversPreviousMissingPoints(sessionId, turn, userAnswer);
             InterviewEvaluation evaluation = followUpRequired || !evaluated.evaluation().needsFollowUp()
                     ? evaluated.evaluation()
                     : evaluated.evaluation().endFollowUp(
@@ -300,6 +301,38 @@ public class InterviewSessionService {
         List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
         int count = consecutiveFollowUps(turns);
         return currentTurn.isFollowUp() ? Math.max(0, count - 1) : count;
+    }
+
+    private boolean coversPreviousMissingPoints(String sessionId,
+                                                InterviewTurnEntity currentTurn,
+                                                String userAnswer) {
+        if (!currentTurn.isFollowUp()) {
+            return false;
+        }
+
+        List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
+        InterviewTurnEntity previous = turns.stream()
+                .filter(turn -> turn.getSequenceNo() < currentTurn.getSequenceNo())
+                .max(java.util.Comparator.comparingInt(InterviewTurnEntity::getSequenceNo))
+                .orElse(null);
+        if (previous == null || previous.getTotalScore() == null) {
+            return false;
+        }
+
+        List<String> missingPoints = InterviewTurnView.from(previous, jsonCodec)
+                .evaluation() == null
+                ? List.of()
+                : InterviewTurnView.from(previous, jsonCodec).evaluation().missingKnowledgePoints();
+        return !missingPoints.isEmpty()
+                && missingPoints.stream().allMatch(point -> containsNormalized(userAnswer, point));
+    }
+
+    private boolean containsNormalized(String text, String expected) {
+        if (text == null || expected == null || text.isBlank() || expected.isBlank()) {
+            return false;
+        }
+        return InterviewEvaluationSupport.normalize(text)
+                .contains(InterviewEvaluationSupport.normalize(expected));
     }
 
     private BigDecimal averageScore(String sessionId) {
