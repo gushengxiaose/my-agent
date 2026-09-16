@@ -1335,6 +1335,242 @@ body.is-resizing * {
     display: none;
 }
 
+.attachment-draft {
+    min-width: 0;
+    max-width: calc(100% - 34px);
+}
+
+.attachment-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 300px;
+    max-width: 100%;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    color: var(--text);
+    background: #fff;
+    text-align: left;
+    overflow: hidden;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.attachment-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 3px 14px rgba(27, 29, 34, 0.08);
+}
+
+.attachment-card:focus-visible,
+.attachment-preview button:focus-visible,
+.attachment-preview a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.attachment-file-icon {
+    display: grid;
+    flex: 0 0 46px;
+    height: 54px;
+    place-items: center;
+    border: 1px solid #ded9dd;
+    border-radius: 8px 14px 8px 8px;
+    color: var(--accent-strong);
+    background: var(--accent-soft);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.attachment-card-caption {
+    display: grid;
+    min-width: 0;
+    gap: 5px;
+}
+
+.attachment-card-caption strong {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.attachment-card-caption > span {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.message.user .attachment-card {
+    margin: 0 0 10px auto;
+}
+
+.attachment-card-image {
+    flex-direction: column;
+    align-items: stretch;
+    width: 280px;
+    padding: 0;
+}
+
+.attachment-card-image > img {
+    display: block;
+    width: 100%;
+    height: 240px;
+    object-fit: contain;
+    background: #f0f1f3;
+}
+
+.attachment-card-image .attachment-card-caption {
+    padding: 10px 12px;
+}
+
+.attachment-card-compact > img {
+    width: 48px;
+    height: 54px;
+    flex: 0 0 48px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+
+.attachment-preview[hidden],
+.attachment-preview [hidden] {
+    display: none;
+}
+
+.app-shell.preview-open {
+    grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr) minmax(360px, 38vw);
+}
+
+.attachment-preview {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: #fafbfc;
+    z-index: 30;
+}
+
+.attachment-preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px;
+    border-bottom: 1px solid var(--line);
+    background: #fff;
+}
+
+.attachment-preview-heading {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+}
+
+.attachment-preview-heading strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 15px;
+}
+
+.attachment-preview-heading span,
+.attachment-preview-actions {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.attachment-preview-header button {
+    flex: 0 0 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 24px;
+    color: var(--muted);
+    background: #f2f3f5;
+}
+
+.attachment-preview-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+}
+
+.attachment-preview-actions a,
+.attachment-preview-actions button {
+    flex-shrink: 0;
+    color: var(--accent-strong);
+    text-decoration: none;
+}
+
+.attachment-preview-actions button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+}
+
+.attachment-preview-content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.attachment-preview-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 16px;
+}
+
+.attachment-preview-pdf {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 320px;
+    border: 0;
+    background: #fff;
+}
+
+.attachment-preview-content pre {
+    margin: 0;
+    padding: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 14px/1.8 Consolas, "Microsoft YaHei", monospace;
+}
+
+.attachment-preview-notice {
+    margin: 16px;
+    padding: 14px;
+    color: var(--muted);
+    background: #eef0f3;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+@media (max-width: 1200px) {
+    .app-shell.preview-open {
+        grid-template-columns: var(--sidebar-width) 8px minmax(0, 1fr);
+    }
+    .attachment-preview {
+        position: fixed;
+        inset: 0 0 0 auto;
+        width: min(520px, 92vw);
+        box-shadow: -12px 0 40px rgba(27, 29, 34, 0.15);
+    }
+}
+
+@media (max-width: 780px) {
+    .app-shell.preview-open {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 .attachment-name {
     max-width: min(520px, calc(100% - 40px));
     padding: 5px 8px;

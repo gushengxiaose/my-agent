@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="my-agent Java 面试桌宠助手">
     <title>my-agent</title>
-    <link rel="stylesheet" href="/styles.css?v=20260823-1">
+    <link rel="stylesheet" href="/styles.css?v=20260916-1">
 </head>
 <body>
 <div class="app-shell">
@@ -132,7 +132,7 @@
 
         <footer class="composer-wrap">
             <div class="attachment-selection" id="attachmentSelection" hidden>
-                <span class="attachment-name" id="attachmentName"></span>
+                <div class="attachment-draft" id="attachmentName"></div>
                 <button class="attachment-remove" id="attachmentRemove" type="button" title="移除附件" aria-label="移除附件">×</button>
             </div>
             <form class="composer" id="chatForm">
@@ -145,10 +145,26 @@
             <p class="composer-note">回答由 AI 生成，重要内容请结合源码与官方文档验证</p>
         </footer>
     </main>
+    <aside class="attachment-preview" id="attachmentPreview" hidden aria-label="附件预览">
+        <header class="attachment-preview-header">
+            <div class="attachment-preview-heading">
+                <strong id="attachmentPreviewTitle"></strong>
+                <span id="attachmentPreviewMeta"></span>
+            </div>
+            <button id="attachmentPreviewClose" type="button" aria-label="关闭附件预览" title="关闭预览（Esc）">×</button>
+        </header>
+        <div class="attachment-preview-actions">
+            <span id="attachmentPreviewHint"></span>
+            <button id="attachmentPreviewText" type="button" hidden>文字摘要</button>
+            <a id="attachmentPreviewDownload" hidden>下载原文件</a>
+        </div>
+        <div class="attachment-preview-content" id="attachmentPreviewContent"></div>
+    </aside>
 </div>
 
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 <div class="toast" id="toast" role="status"></div>
-<script src="/app.js?v=20260828-1"></script>
+<script src="/attachment-preview.js?v=20260916-1"></script>
+<script src="/app.js?v=20260916-1"></script>
 </body>
 </html>

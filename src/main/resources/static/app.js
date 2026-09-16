@@ -165,6 +165,9 @@ async function loadConversationMessages(conversation) {
     const detail = await requestJson(`/api/conversations/${conversation.id}`);
     Object.assign(conversation, detail);
     conversation.messages = Array.isArray(detail.messages) ? detail.messages : [];
+    AttachmentPreview.release();
+    await AttachmentPreview.hydrate(conversation);
+    renderPendingAttachment();
 }
 
 function currentConversation() {
@@ -172,6 +175,7 @@ function currentConversation() {
 }
 
 function startNewConversation() {
+    AttachmentPreview.close(false);
     closeInterviewWorkspace();
     activeConversationId = null;
     selectedMode = DEFAULT_MODE;
@@ -185,6 +189,7 @@ function openInterviewWorkspace() {
         showToast("请等待当前请求完成");
         return;
     }
+    AttachmentPreview.close(false);
     interviewOpen = true;
     clearInterviewEvaluation();
     elements.emptyState.classList.add("hidden");
@@ -424,6 +429,8 @@ async function deleteConversation(id) {
 
     try {
         await requestJson(`/api/conversations/${id}`, { method: "DELETE" });
+        await AttachmentPreview.remove(id);
+        renderPendingAttachment();
         conversations = conversations.filter(item => item.id !== id);
         if (activeConversationId === id) {
             activeConversationId = conversations[0]?.id ?? null;
@@ -446,6 +453,8 @@ async function clearHistory() {
 
     try {
         await requestJson("/api/conversations", { method: "DELETE" });
+        await AttachmentPreview.remove();
+        renderPendingAttachment();
         conversations = [];
         activeConversationId = null;
         selectedMode = DEFAULT_MODE;
@@ -634,6 +643,7 @@ function renderMessages() {
     renderEmptyState();
 
     messages.forEach(message => elements.messages.append(createMessageElement(message)));
+    retainAttachmentUrls();
     requestAnimationFrame(scrollToBottom);
 }
 
@@ -672,18 +682,21 @@ function createMessageElement(message) {
         }
         body.append(label, answerContent);
     } else {
+        const attachmentParts = AttachmentPreview.messageParts(message);
+        body.append(label);
+        if (attachmentParts.item) body.append(AttachmentPreview.card(attachmentParts.item));
         const bubble = document.createElement("div");
         bubble.className = "bubble";
-        bubble.textContent = message.content;
-        if (String(message.content || "").length > 150) {
+        bubble.textContent = attachmentParts.text;
+        if (attachmentParts.text.length > 150) {
             const collapse = document.createElement("details");
             collapse.className = "user-message-collapse";
             const summary = document.createElement("summary");
-            summary.textContent = `查看完整问题（${message.content.length} 个字符）`;
+            summary.textContent = `查看完整问题（${attachmentParts.text.length} 个字符）`;
             collapse.append(summary, bubble);
-            body.append(label, collapse);
-        } else {
-            body.append(label, bubble);
+            body.append(collapse);
+        } else if (attachmentParts.text) {
+            body.append(bubble);
         }
     }
 
@@ -826,7 +839,8 @@ async function sendMessage(rawMessage) {
             ? `[附件：${attachment.name}]${message ? `\n${message}` : ""}`
             : message;
         conversation = await ensureConversation(message || attachment.name);
-        conversation.messages.push({ id: createId(), role: "user", content: userContent });
+        conversation.messages.push({ id: createId(), role: "user", content: userContent,
+            attachment: attachment ? { name: attachment.name, file: attachment } : null });
         pendingMessage = {
             id: createId(),
             role: "assistant",
@@ -850,6 +864,13 @@ async function sendMessage(rawMessage) {
         pendingMessage.references = Array.isArray(body.references) ? body.references : [];
         pendingMessage.aiGenerated = Boolean(body.aiGenerated);
 
+        if (attachment && body.runId) {
+            try {
+                await AttachmentPreview.save(conversation.id, body.runId, attachment, body.extractedTextPreview);
+            } catch {
+                showToast("附件已分析，但浏览器未能保存原文件；刷新后可能无法预览");
+            }
+        }
         await loadConversationMessages(conversation);
         const savedAssistant = [...conversation.messages]
             .reverse()
@@ -1066,16 +1087,31 @@ function selectAttachment(file) {
         return;
     }
     pendingAttachment = file;
-    elements.attachmentName.textContent = file.name;
-    elements.attachmentSelection.hidden = false;
+    AttachmentPreview.close(false);
+    renderPendingAttachment();
     elements.input.focus();
 }
 
+function renderPendingAttachment() {
+    elements.attachmentName.replaceChildren();
+    elements.attachmentSelection.hidden = !pendingAttachment;
+    if (pendingAttachment) {
+        elements.attachmentName.append(AttachmentPreview.card(
+            { name: pendingAttachment.name, file: pendingAttachment }, true));
+    }
+    retainAttachmentUrls();
+}
+
+function retainAttachmentUrls() {
+    AttachmentPreview.retain([pendingAttachment,
+        ...(currentConversation()?.messages || []).map(message => message.attachment?.file)]);
+}
+
 function clearPendingAttachment() {
+    AttachmentPreview.close(false);
     pendingAttachment = null;
     elements.attachmentInput.value = "";
-    elements.attachmentName.textContent = "";
-    elements.attachmentSelection.hidden = true;
+    renderPendingAttachment();
 }
 
 function createId() {
