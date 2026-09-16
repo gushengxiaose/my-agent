@@ -1120,6 +1120,7 @@ body.is-resizing * {
 .emoji-fallback.emoji-books,
 .emoji-fallback.emoji-settings,
 .emoji-fallback.emoji-celebrate { color: #c48a16; }
+.emoji-fallback.emoji-generic { color: #59616e; }
 
 .markdown-body h1 { font-size: 20px; }
 .markdown-body h2 { font-size: 18px; }

@@ -1375,7 +1375,10 @@ function renderInlineMarkdown(value) {
         return token;
     };
 
-    let result = escapeHtml(value);
+    // Models sometimes emit HTML line breaks inside otherwise Markdown text.
+    // Keep the tag as a controlled element instead of displaying `<br>`.
+    const normalizedValue = String(value).replace(/<br\s*\/?>/gi, () => protect("<br>"));
+    let result = escapeHtml(normalizedValue);
     result = result.replace(/`([^`\n]+)`/g, (_, code) => protect(`<code>${code}</code>`));
     result = result.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
         (_, alt, url) => protect(`<img src="${safeUrl(url)}" alt="${alt}">`));
@@ -1392,11 +1395,15 @@ function renderInlineMarkdown(value) {
 }
 
 function renderEmojiFallback(value) {
-    return EMOJI_FALLBACKS.reduce((result, item) => {
+    const replaced = EMOJI_FALLBACKS.reduce((result, item) => {
         const escapedEmoji = escapeHtml(item.emoji);
         const icon = `<span class="emoji-fallback emoji-${item.className}" role="img" aria-label="${item.label}">${item.symbol}</span>`;
         return result.split(escapedEmoji).join(icon);
     }, value);
+    // Keep unknown pictographs readable on JavaFX WebView and systems without
+    // color Emoji fonts. The neutral diamond is intentionally plain text.
+    return replaced.replace(/[\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{1F000}-\u{1FAFF}](?:\uFE0E|\uFE0F)?/gu,
+        '<span class="emoji-fallback emoji-generic" role="img" aria-label="图标">◆</span>');
 }
 
 function safeUrl(url) {
