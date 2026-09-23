@@ -17,13 +17,16 @@ public class InterviewKnowledgeMasteryService {
     private final InterviewKnowledgeMasteryJpaRepository repository;
     private final ObjectMapper objectMapper;
     private final InterviewJsonCodec jsonCodec;
+    private final InterviewQuestionReviewService questionReviewService;
 
     public InterviewKnowledgeMasteryService(InterviewKnowledgeMasteryJpaRepository repository,
                                             ObjectMapper objectMapper,
-                                            InterviewJsonCodec jsonCodec) {
+                                            InterviewJsonCodec jsonCodec,
+                                            InterviewQuestionReviewService questionReviewService) {
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.jsonCodec = jsonCodec;
+        this.questionReviewService = questionReviewService;
     }
 
     @Transactional
@@ -37,6 +40,12 @@ public class InterviewKnowledgeMasteryService {
             }
             repository.save(mastery);
         }
+    }
+
+    @Transactional
+    public QuestionReviewSnapshot recordReview(InterviewQuestion question, InterviewEvaluation evaluation,
+                                                Instant answeredAt) {
+        return questionReviewService.record(question, evaluation, answeredAt);
     }
 
     @Transactional(readOnly = true)

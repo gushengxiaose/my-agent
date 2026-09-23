@@ -60,6 +60,16 @@ const elements = {
     historyList: document.querySelector("#historyList"),
     sidebarResizer: document.querySelector("#sidebarResizer"),
     startInterviewButton: document.querySelector("#startInterviewButton"),
+    openReviewButton: document.querySelector("#openReviewButton"),
+    reviewSetup: document.querySelector("#reviewSetup"),
+    reviewForm: document.querySelector("#reviewForm"),
+    reviewDueCount: document.querySelector("#reviewDueCount"),
+    reviewDueList: document.querySelector("#reviewDueList"),
+    reviewLimit: document.querySelector("#reviewLimit"),
+    startReviewButton: document.querySelector("#startReviewButton"),
+    reviewScheduleHint: document.querySelector("#reviewScheduleHint"),
+    trainingSetupTitle: document.querySelector("#trainingSetupTitle"),
+    trainingSetupDescription: document.querySelector("#trainingSetupDescription"),
     interviewWorkspace: document.querySelector("#interviewWorkspace"),
     interviewSetup: document.querySelector("#interviewSetup"),
     interviewActive: document.querySelector("#interviewActive"),
@@ -125,6 +135,7 @@ let interviewSession = null;
 let interviewOpen = false;
 let interviewSubmitting = false;
 let pendingAttachment = null;
+let reviewLoadVersion = 0;
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -184,21 +195,82 @@ function startNewConversation() {
     elements.input.focus();
 }
 
-function openInterviewWorkspace() {
+function openInterviewWorkspace(mode = "MOCK_INTERVIEW") {
     if (isSending || interviewSubmitting) {
         showToast("请等待当前请求完成");
         return;
     }
     AttachmentPreview.close(false);
+    if (interviewSession && interviewSession.status !== "COMPLETED") {
+        showToast("请先完成或结束当前训练");
+        return;
+    }
+    interviewSession = null;
     interviewOpen = true;
+    elements.reviewSetup.hidden = mode !== "DAILY_REVIEW";
+    elements.interviewForm.hidden = mode === "DAILY_REVIEW";
+    elements.trainingSetupTitle.textContent = mode === "DAILY_REVIEW" ? "今日复习" : "开始一场 Java 面试";
+    elements.trainingSetupDescription.textContent = mode === "DAILY_REVIEW"
+        ? "只安排已到期的题目，优先复习逾期较久的内容。先独立回答，再查看评价和下次复习时间。"
+        : "选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。";
     clearInterviewEvaluation();
     elements.emptyState.classList.add("hidden");
     elements.messages.classList.remove("visible");
     elements.interviewWorkspace.hidden = false;
     renderInterviewWorkspace();
+    if (mode === "DAILY_REVIEW") loadDueReviews();
+}
+
+async function loadDueReviews() {
+    const version = ++reviewLoadVersion;
+    elements.startReviewButton.disabled = true;
+    elements.reviewDueList.replaceChildren();
+    elements.reviewDueCount.textContent = "正在查询到期题目…";
+    try {
+        const cards = await requestJson("/api/interview/reviews/due");
+        if (version !== reviewLoadVersion) return;
+        elements.reviewDueCount.textContent = cards.length
+            ? `当前到期 ${cards.length} 题（包含逾期题目），本次最多复习 20 题。`
+            : "当前没有到期题目。先完成一次正式面试，首次复习会安排在答题的 1 天后。";
+        cards.forEach(card => {
+            const item = document.createElement("li");
+            const name = document.createElement("strong");
+            name.textContent = card.question.title;
+            const detail = document.createElement("span");
+            detail.textContent = `${card.question.category} · ${card.question.difficult} · 应复习：${new Date(card.review.nextReviewAt).toLocaleString()}`;
+            item.append(name, detail);
+            elements.reviewDueList.append(item);
+        });
+        elements.startReviewButton.disabled = !cards.length;
+        elements.reviewLimit.max = String(Math.max(1, Math.min(20, cards.length)));
+        elements.reviewLimit.value = String(Math.max(1, Math.min(5, cards.length)));
+    } catch (error) {
+        if (version === reviewLoadVersion) elements.reviewDueCount.textContent = error.message || "获取到期题目失败，请重新打开今日复习。";
+    }
+}
+
+async function createReview(event) {
+    event.preventDefault();
+    if (interviewSubmitting) return;
+    interviewSubmitting = true;
+    elements.startReviewButton.disabled = true;
+    try {
+        interviewSession = await requestJson("/api/interview/sessions/review", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ limit: Number(elements.reviewLimit.value) })
+        });
+        clearInterviewEvaluation();
+        renderInterviewWorkspace();
+    } catch (error) {
+        showToast(error.message || "创建复习失败");
+        await loadDueReviews();
+    } finally {
+        interviewSubmitting = false;
+    }
 }
 
 function closeInterviewWorkspace() {
+    reviewLoadVersion++;
     interviewOpen = false;
     interviewSession = null;
     elements.interviewWorkspace.hidden = true;
@@ -208,6 +280,7 @@ function closeInterviewWorkspace() {
 
 async function createInterview(event) {
     event.preventDefault();
+    if (interviewSubmitting) return;
     interviewSubmitting = true;
     try {
         interviewSession = await requestJson("/api/interview/sessions", {
@@ -243,6 +316,9 @@ async function submitInterviewAnswer(event) {
         });
         interviewSession = result.session;
         renderInterviewEvaluation(result.evaluation);
+        elements.reviewScheduleHint.textContent = result.review
+            ? `下次复习：${new Date(result.review.nextReviewAt).toLocaleString()} · 间隔 ${result.review.intervalDays} 天。追问和提前练习不会推进复习计划。`
+            : "追问用于补足本题知识点，本次不重复更新复习计划。";
         if (result.completed) {
             await loadInterviewReport();
         }
@@ -295,7 +371,8 @@ function renderInterviewWorkspace() {
     if (!interviewSession) return;
 
     const question = interviewSession.currentQuestion;
-    elements.interviewProgress.textContent = `第 ${interviewSession.answeredQuestions} / ${interviewSession.totalQuestions} 题`;
+    const modeLabel = interviewSession.trainingMode === "DAILY_REVIEW" ? "到期复习" : "正式面试";
+    elements.interviewProgress.textContent = `${modeLabel} · 第 ${interviewSession.answeredQuestions} / ${interviewSession.totalQuestions} 题`;
     elements.interviewProgressBar.style.width = `${interviewSession.progressPercent}%`;
     elements.interviewQuestionMeta.textContent = `${question?.category ?? "Java"} · ${question?.difficulty ?? ""}${question?.followUp ? " · 针对性追问" : ""}`;
     elements.interviewQuestionTitle.textContent = question?.title ?? "面试已结束";
@@ -364,6 +441,7 @@ function renderInterviewEvaluation(evaluation) {
 }
 
 function clearInterviewEvaluation() {
+    elements.reviewScheduleHint.textContent = "";
     elements.interviewFeedback.hidden = true;
     elements.interviewReport.hidden = true;
     elements.interviewAnswerInput.value = "";
@@ -755,6 +833,14 @@ function createMessageElement(message) {
         body.append(feedback);
     }
 
+    const timeValue = message.sentAt || message.occurredAt || message.createdAt;
+    if (timeValue) {
+        const time = document.createElement("div");
+        time.className = "message-time";
+        time.textContent = formatTime(timeValue);
+        body.append(time);
+    }
+
     row.append(body);
     return row;
 }
@@ -840,12 +926,14 @@ async function sendMessage(rawMessage) {
             : message;
         conversation = await ensureConversation(message || attachment.name);
         conversation.messages.push({ id: createId(), role: "user", content: userContent,
-            attachment: attachment ? { name: attachment.name, file: attachment } : null });
+            attachment: attachment ? { name: attachment.name, file: attachment } : null,
+            sentAt: new Date().toISOString() });
         pendingMessage = {
             id: createId(),
             role: "assistant",
             content: "",
             pending: true,
+            sentAt: new Date().toISOString(),
             progress: [{ stage: "starting", message: attachment ? "正在准备识别附件" : "正在连接回答服务", status: "active" }]
         };
         conversation.messages.push(pendingMessage);
@@ -1497,7 +1585,9 @@ elements.attachmentButton.addEventListener("click", () => elements.attachmentInp
 elements.attachmentInput.addEventListener("change", () => selectAttachment(elements.attachmentInput.files?.[0]));
 elements.attachmentRemove.addEventListener("click", clearPendingAttachment);
 
-elements.startInterviewButton.addEventListener("click", openInterviewWorkspace);
+elements.startInterviewButton.addEventListener("click", () => openInterviewWorkspace());
+elements.openReviewButton.addEventListener("click", () => openInterviewWorkspace("DAILY_REVIEW"));
+elements.reviewForm.addEventListener("submit", createReview);
 elements.interviewForm.addEventListener("submit", createInterview);
 elements.interviewAnswerForm.addEventListener("submit", submitInterviewAnswer);
 elements.nextInterviewButton.addEventListener("click", nextInterviewQuestion);
@@ -1505,9 +1595,14 @@ elements.finishInterviewButton.addEventListener("click", finishInterview);
 
 elements.input.addEventListener("input", resizeTextarea);
 elements.input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    const isEnter = event.key === "Enter" || event.keyCode === 13 || event.which === 13;
+    if (isEnter && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        elements.form.requestSubmit();
+        if (typeof elements.form.requestSubmit === "function") {
+            elements.form.requestSubmit();
+        } else {
+            elements.form.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
     }
 });
 

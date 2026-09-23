@@ -26,12 +26,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
 
 class InterviewSessionServiceTest {
 
@@ -41,15 +45,17 @@ class InterviewSessionServiceTest {
     private InterviewSessionService service;
     private InterviewAnswerEvaluator answerEvaluator;
     private InterviewReportService reportService;
+    private InterviewKnowledgeMasteryService masteryService;
+    private InterviewQuestionSelector questionSelector;
 
     @BeforeEach
     void setUp() {
         InterviewSessionJpaRepository sessionRepository = mock(InterviewSessionJpaRepository.class);
         InterviewTurnJpaRepository turnRepository = mock(InterviewTurnJpaRepository.class);
         QuestionRepository questionRepository = mock(QuestionRepository.class);
-        InterviewQuestionSelector questionSelector = mock(InterviewQuestionSelector.class);
+        questionSelector = mock(InterviewQuestionSelector.class);
         answerEvaluator = mock(InterviewAnswerEvaluator.class);
-        InterviewKnowledgeMasteryService masteryService = mock(InterviewKnowledgeMasteryService.class);
+        masteryService = mock(InterviewKnowledgeMasteryService.class);
         reportService = mock(InterviewReportService.class);
 
         question = new InterviewQuestion(
@@ -159,5 +165,42 @@ class InterviewSessionServiceTest {
                 List.of("没有解释红黑树的作用。"), "HashMap 使用数组、链表和红黑树。", true,
                 "请解释 HashMap 的扩容机制。", List.of(question.id())
         );
+    }
+
+    @Test
+    void followUpAndDuplicateSubmissionDoNotAdvanceScheduleAgain() {
+        var created = service.create("Java", "Java 集合", "中等", 1);
+        service.submitAnswer(created.id(), "数组");
+        assertThrows(InterviewSessionStateException.class, () -> service.submitAnswer(created.id(), "重复请求"));
+        service.next(created.id());
+        service.submitAnswer(created.id(), "链表和红黑树");
+        verify(masteryService, times(1)).recordReview(eq(question), any(), any());
+        verify(masteryService, times(2)).record(eq(question), any(), any());
+    }
+
+    @Test
+    void dailyReviewPersistsPlanAndSelectsNextFromIt() {
+        var other = InterviewQuestionReviewServiceTest.question("q2");
+        given(questionSelector.reviewPlan(5)).willReturn(List.of(question, other));
+        var created = service.createReview(5);
+        assertEquals("DAILY_REVIEW", created.trainingMode());
+        assertEquals(2, created.totalQuestions());
+        assertTrue(sessions.get(created.id()).getReviewQuestionIdsJson().contains("q2"));
+        given(answerEvaluator.evaluate(any(), anyString(), anyString()))
+                .willReturn(Sm2SchedulerTest.evaluation(85, List.of()));
+        service.submitAnswer(created.id(), "主问题完整回答");
+        given(questionSelector.selectPlanned(List.of(question.id(), other.id()), java.util.Set.of(question.id())))
+                .willReturn(other);
+        var next = service.next(created.id());
+        assertEquals(other.id(), next.currentQuestion().knowledgeId());
+        verify(questionSelector, never()).select(any(), anyList());
+    }
+
+    @Test
+    void emptyDueQueueDoesNotCreateSessionOrFallbackToNewQuestions() {
+        given(questionSelector.reviewPlan(5)).willReturn(List.of());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> service.createReview(5));
+        assertTrue(sessions.isEmpty());
+        verify(questionSelector, never()).select(any(), anyList());
     }
 }

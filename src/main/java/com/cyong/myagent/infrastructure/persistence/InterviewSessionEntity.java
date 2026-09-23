@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -56,6 +57,19 @@ public class InterviewSessionEntity {
 
     @Column(name = "total_score", precision = 5, scale = 2)
     private BigDecimal totalScore;
+
+    @Column(name = "review_question_ids_json", columnDefinition = "LONGTEXT")
+    private String reviewQuestionIdsJson;
+
+    @Version
+    private Long version;
+
+    public void setReviewQuestionIdsJson(String reviewQuestionIdsJson) {
+        this.reviewQuestionIdsJson = reviewQuestionIdsJson;
+    }
+
+    public String getReviewQuestionIdsJson() { return reviewQuestionIdsJson; }
+    public boolean isDailyReview() { return reviewQuestionIdsJson != null; }
 
     protected InterviewSessionEntity() {
     }

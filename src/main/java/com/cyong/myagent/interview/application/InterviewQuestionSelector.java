@@ -5,6 +5,7 @@ import com.cyong.myagent.application.RagKnowledgeService;
 import com.cyong.myagent.domain.InterviewQuestion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -21,13 +22,17 @@ public class InterviewQuestionSelector {
     private final QuestionRepository questionRepository;
     private final RagKnowledgeService ragKnowledgeService;
     private final InterviewKnowledgeMasteryService masteryService;
+    private final InterviewQuestionReviewService reviewService;
 
+    @Autowired
     public InterviewQuestionSelector(QuestionRepository questionRepository,
                                      RagKnowledgeService ragKnowledgeService,
-                                     InterviewKnowledgeMasteryService masteryService) {
+                                     InterviewKnowledgeMasteryService masteryService,
+                                     InterviewQuestionReviewService reviewService) {
         this.questionRepository = questionRepository;
         this.ragKnowledgeService = ragKnowledgeService;
         this.masteryService = masteryService;
+        this.reviewService = reviewService;
     }
 
     public List<InterviewQuestion> retrieveCandidates(SelectionCriteria criteria) {
@@ -46,6 +51,7 @@ public class InterviewQuestionSelector {
         List<InterviewQuestion> allQuestions = questionRepository.findAll();
         Set<String> excluded = criteria.completedKnowledgeIds();
         List<MasterySnapshot> mastery = masteryService.findAll();
+        Set<String> dueIds = new HashSet<>(reviewService.findDueQuestionIds());
         List<InterviewQuestion> candidates = allQuestions.stream()
                 .filter(question -> !excluded.contains(question.id()))
                 .toList();
@@ -57,8 +63,11 @@ public class InterviewQuestionSelector {
                 .map(InterviewQuestion::id)
                 .toList();
         return candidates.stream()
-                .map(question -> new ScoredQuestion(question, score(question, criteria, ragIds, mastery)))
-                .max(Comparator.comparingInt(ScoredQuestion::score)
+                .map(question -> new ScoredQuestion(question,
+                        dueIds.contains(question.id()) && matchesReviewScope(question, criteria),
+                        score(question, criteria, ragIds, mastery)))
+                .max(Comparator.comparing(ScoredQuestion::dueInScope)
+                        .thenComparingInt(ScoredQuestion::score)
                         .thenComparing(item -> item.question().sourceFile())
                         .thenComparingInt(item -> item.question().displayOrder()))
                 .orElseThrow(() -> new IllegalStateException("无法选择下一道面试题"))
@@ -67,11 +76,12 @@ public class InterviewQuestionSelector {
 
     private int score(InterviewQuestion question, SelectionCriteria criteria,
                       List<String> ragIds, List<MasterySnapshot> mastery) {
-        if (ragIds.contains(question.id())) {
-            return 10_000 - ragIds.indexOf(question.id()) * 100;
-        }
         String searchable = searchable(question);
         int score = 0;
+        int ragRank = ragIds.indexOf(question.id());
+        if (ragRank >= 0) {
+            score += 10_000 - ragRank * 100;
+        }
         for (String missing : criteria.missingKnowledgePoints()) {
             if (contains(searchable, missing)) {
                 score += 5_000;
@@ -105,6 +115,27 @@ public class InterviewQuestionSelector {
             score += 100;
         }
         return score;
+    }
+
+    private boolean matchesReviewScope(InterviewQuestion question, SelectionCriteria criteria) {
+        return (criteria.direction().isBlank() || contains(searchable(question), criteria.direction()))
+                && (criteria.difficulty().isBlank()
+                || normalize(question.difficult()).equals(normalize(criteria.difficulty())));
+    }
+
+    public List<InterviewQuestion> reviewPlan(int limit) {
+        if (limit < 1 || limit > 20) throw new IllegalArgumentException("limit 必须在 1 到 20 之间");
+        return reviewService.findDueQuestions().stream().limit(limit)
+                .map(InterviewReviewCard::question).toList();
+    }
+
+    public InterviewQuestion selectPlanned(List<String> plan, Set<String> completed) {
+        var available = questionRepository.findAll().stream().collect(java.util.stream.Collectors.toMap(
+                InterviewQuestion::id, question -> question));
+        return plan.stream().filter(id -> !completed.contains(id)).map(available::get)
+                .filter(java.util.Objects::nonNull).findFirst()
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "本次复习剩余题目已不可用，请结束并重新创建复习"));
     }
 
     private String searchable(InterviewQuestion question) {
@@ -144,6 +175,6 @@ public class InterviewQuestionSelector {
         }
     }
 
-    private record ScoredQuestion(InterviewQuestion question, int score) {
+    private record ScoredQuestion(InterviewQuestion question, boolean dueInScope, int score) {
     }
 }

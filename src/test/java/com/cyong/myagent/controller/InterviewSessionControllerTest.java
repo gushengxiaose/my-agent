@@ -65,7 +65,7 @@ class InterviewSessionControllerTest {
         given(interviewSessionService.submitAnswer("session-1", "HashMap 使用数组存储。"))
                 .willReturn(new InterviewAnswerResult(
                         sessionView("FOLLOW_UP"), turnView(evaluation), evaluation,
-                        false, true, "run-1"));
+                        false, true, "run-1", null));
 
         mockMvc.perform(post("/api/interview/sessions/session-1/answer")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,7 +101,33 @@ class InterviewSessionControllerTest {
                 new InterviewQuestionView("java-basic-1", "HashMap", "Java 集合", "中等",
                         "HashMap 的底层结构是什么？", null, false),
                 null, Instant.parse("2026-08-25T00:00:00Z"),
-                Instant.parse("2026-08-25T00:00:00Z"), null);
+                Instant.parse("2026-08-25T00:00:00Z"), null, "MOCK_INTERVIEW");
+    }
+
+    @Test
+    void createsDueReviewThroughExistingSessionApi() throws Exception {
+        given(interviewSessionService.createReview(5)).willReturn(sessionView("WAITING_FOR_ANSWER"));
+        mockMvc.perform(post("/api/interview/sessions/review").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limit\":5}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.currentQuestion.knowledgeId").value("java-basic-1"));
+        verify(interviewSessionService).createReview(5);
+    }
+
+    @Test
+    void rejectsInvalidReviewSize() throws Exception {
+        for (String body : List.of("{\"limit\":0}", "{\"limit\":21}", "{}")) {
+            mockMvc.perform(post("/api/interview/sessions/review").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void emptyQueueIsConflictInsteadOfRandomQuestion() throws Exception {
+        given(interviewSessionService.createReview(5)).willThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "当前没有到期题目"));
+        mockMvc.perform(post("/api/interview/sessions/review").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limit\":5}"))
+                .andExpect(status().isConflict());
     }
 
     private InterviewTurnView turnView(InterviewEvaluation evaluation) {

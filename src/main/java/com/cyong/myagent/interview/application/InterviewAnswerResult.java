@@ -8,6 +8,7 @@ public record InterviewAnswerResult(
         InterviewEvaluation evaluation,
         boolean completed,
         boolean canContinue,
-        String runId
+        String runId,
+        QuestionReviewSnapshot review
 ) {
 }

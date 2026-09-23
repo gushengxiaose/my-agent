@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -29,7 +28,8 @@ class InterviewQuestionSelectorTest {
                 first.id(), "扩容", 1, BigDecimal.valueOf(20),
                 Instant.parse("2026-08-25T00:00:00Z"), List.of("MISSING_KNOWLEDGE"), "WEAK")));
 
-        InterviewQuestionSelector selector = new InterviewQuestionSelector(repository, rag, masteryService);
+        InterviewQuestionSelector selector = new InterviewQuestionSelector(repository, rag, masteryService,
+                mock(InterviewQuestionReviewService.class));
         InterviewQuestion selected = selector.select(
                 new InterviewQuestionSelector.SelectionCriteria(
                         "Java 后端", "Java 集合", "中等", Set.of(first.id()), List.of()),
@@ -42,5 +42,64 @@ class InterviewQuestionSelectorTest {
     private InterviewQuestion question(String id, String title, String... keywords) {
         return new InterviewQuestion(id, 1, "java-collection", title, "Java 集合", "中等",
                 List.of("HashMap"), List.of(keywords), "短答案", "详细答案");
+    }
+
+    @Test
+    void dueStateStillParticipatesWhenBothQuestionsAreRagCandidates() {
+        var fresh = question("fresh", "HashMap 新近复习", "数组");
+        var due = question("due", "HashMap 到期复习", "数组");
+        var repository = mock(QuestionRepository.class);
+        var mastery = mock(InterviewKnowledgeMasteryService.class);
+        var review = mock(InterviewQuestionReviewService.class);
+        given(repository.findAll()).willReturn(List.of(fresh, due));
+        given(review.findDueQuestionIds()).willReturn(List.of(due.id()));
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class), mastery, review);
+        var selected = selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(), List.of()), List.of(fresh, due));
+        assertEquals(due.id(), selected.id());
+    }
+
+    @Test
+    void unrelatedDueQuestionDoesNotOverrideRequestedInterviewDirection() {
+        var relevant = question("java", "HashMap", "数组");
+        var unrelated = new InterviewQuestion("mysql", 1, "mysql", "事务", "MySQL", "中等",
+                List.of(), List.of(), "答案", "详细答案");
+        var repository = mock(QuestionRepository.class);
+        var mastery = mock(InterviewKnowledgeMasteryService.class);
+        var review = mock(InterviewQuestionReviewService.class);
+        given(repository.findAll()).willReturn(List.of(relevant, unrelated));
+        given(review.findDueQuestionIds()).willReturn(List.of(unrelated.id()));
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class), mastery, review);
+        assertEquals(relevant.id(), selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(), List.of()), List.of()).id());
+    }
+
+    @Test
+    void matchingDueQuestionHasPriorityOverRagAndMissingPointScores() {
+        var fresh = question("fresh", "HashMap 扩容", "扩容", "数组");
+        var due = question("due", "HashMap 到期复习", "数组");
+        var repository = mock(QuestionRepository.class);
+        var review = mock(InterviewQuestionReviewService.class);
+        given(repository.findAll()).willReturn(List.of(fresh, due));
+        given(review.findDueQuestionIds()).willReturn(List.of(due.id()));
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class),
+                mock(InterviewKnowledgeMasteryService.class), review);
+        assertEquals(due.id(), selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(), List.of("扩容")), List.of(fresh)).id());
+        assertEquals(fresh.id(), selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(due.id()), List.of()), List.of(fresh)).id());
+    }
+
+    @Test
+    void persistedPlanDoesNotDependOnLiveDueQueryAndSkipsCompletedIds() {
+        var first = question("q1", "HashMap", "数组");
+        var second = question("q2", "HashMap 扩容", "扩容");
+        var repository = mock(QuestionRepository.class);
+        given(repository.findAll()).willReturn(List.of(second, first));
+        var review = mock(InterviewQuestionReviewService.class);
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class),
+                mock(InterviewKnowledgeMasteryService.class), review);
+        assertEquals("q2", selector.selectPlanned(List.of("q1", "q2"), Set.of("q1")).id());
+        org.mockito.Mockito.verifyNoInteractions(review);
     }
 }

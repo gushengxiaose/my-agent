@@ -126,6 +126,32 @@ public class InterviewSessionService {
                 .toList();
     }
 
+    @Transactional
+    public InterviewSessionView createReview(int limit) {
+        AgentRunContext run = startRun("创建到期复习题单");
+        try {
+            List<InterviewQuestion> plan = executeStep(run, "selection", "due_review_selection",
+                    () -> questionSelector.reviewPlan(limit));
+            if (plan.isEmpty()) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "当前没有到期题目，可先进行正式面试训练");
+            }
+            Instant now = clock.instant();
+            InterviewSessionEntity session = new InterviewSessionEntity(UUID.randomUUID().toString(),
+                    "Java 知识复习", "到期复习", "按原题难度", plan.size(), now);
+            session.setReviewQuestionIdsJson(jsonCodec.write(plan.stream().map(InterviewQuestion::id).toList()));
+            InterviewQuestion first = plan.get(0);
+            session.selectQuestion(first, 1, now);
+            sessionRepository.save(session);
+            turnRepository.save(new InterviewTurnEntity(session.getId(), 1, first, first.title(), false, now));
+            succeed(run);
+            return toView(session);
+        } catch (RuntimeException exception) {
+            fail(run, "REVIEW_CREATE_FAILED", exception.getMessage());
+            throw exception;
+        }
+    }
+
     @Transactional(readOnly = true)
     public InterviewSessionView findById(String sessionId) {
         return toView(findSession(sessionId));
@@ -172,6 +198,9 @@ public class InterviewSessionService {
                     objectMapper, clock.instant());
             turnRepository.save(turn);
             masteryService.record(standardQuestion, evaluation, clock.instant());
+            QuestionReviewSnapshot review = turn.isFollowUp() ? null
+                    : executeStep(run, "review", "review_scheduling",
+                    () -> masteryService.recordReview(standardQuestion, evaluation, turn.getAnsweredAt()));
             boolean completed = shouldComplete(session, sessionId) && !followUpRequired;
             if (followUpRequired) {
                 session.followUp(clock.instant());
@@ -190,7 +219,7 @@ public class InterviewSessionService {
             }
             return new InterviewAnswerResult(toView(session),
                     InterviewTurnView.from(turn, jsonCodec), evaluation, completed,
-                    !completed, run == null ? null : run.runId());
+                    !completed, run == null ? null : run.runId(), review);
         } catch (RuntimeException exception) {
             fail(run, "INTERVIEW_EVALUATION_FAILED", exception.getMessage());
             session.waitingForNext(clock.instant());
@@ -231,10 +260,17 @@ public class InterviewSessionService {
             List<String> missing = InterviewTurnView.from(latest, jsonCodec).evaluation() == null
                     ? List.of() : InterviewTurnView.from(latest, jsonCodec).evaluation().missingKnowledgePoints();
             InterviewQuestionSelector.SelectionCriteria criteria = criteria(session, completedIds, missing);
-            List<InterviewQuestion> ragCandidates = executeStep(run, "rag", "rag_retrieval",
-                    () -> questionSelector.retrieveCandidates(criteria));
-            InterviewQuestion nextQuestion = executeStep(run, "selection", "question_selection",
-                    () -> questionSelector.select(criteria, ragCandidates));
+            InterviewQuestion nextQuestion;
+            if (session.isDailyReview()) {
+                nextQuestion = executeStep(run, "selection", "due_review_selection",
+                        () -> questionSelector.selectPlanned(
+                                jsonCodec.readStrings(session.getReviewQuestionIdsJson()), completedIds));
+            } else {
+                List<InterviewQuestion> ragCandidates = executeStep(run, "rag", "rag_retrieval",
+                        () -> questionSelector.retrieveCandidates(criteria));
+                nextQuestion = executeStep(run, "selection", "question_selection",
+                        () -> questionSelector.select(criteria, ragCandidates));
+            }
             int sequence = latest.getSequenceNo() + 1;
             session.selectQuestion(nextQuestion, sequence, clock.instant());
             sessionRepository.save(session);

@@ -19,7 +19,8 @@ public record InterviewSessionView(
         BigDecimal totalScore,
         Instant startedAt,
         Instant updatedAt,
-        Instant completedAt
+        Instant completedAt,
+        String trainingMode
 ) {
     public static InterviewSessionView from(InterviewSessionEntity session,
                                              InterviewTurnView currentTurn,
@@ -41,6 +42,6 @@ public record InterviewSessionView(
                 session.getDifficulty(), session.getStatus().name(), session.getCurrentTurnNo(),
                 session.getTotalQuestions(), answeredQuestions, progress, question,
                 session.getTotalScore(), session.getStartedAt(), session.getUpdatedAt(),
-                session.getCompletedAt());
+                session.getCompletedAt(), session.isDailyReview() ? "DAILY_REVIEW" : "MOCK_INTERVIEW");
     }
 }

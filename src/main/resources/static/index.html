@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="my-agent Java 面试桌宠助手">
+    <meta name="description" content="my-agent">
     <title>my-agent</title>
-    <link rel="stylesheet" href="/styles.css?v=20260916-1">
+    <link rel="stylesheet" href="/styles.css?v=20260918-5">
 </head>
 <body>
 <div class="app-shell">
@@ -14,7 +14,6 @@
             <img src="/assets/pet.gif" alt="my-agent 桌宠" class="brand-pet">
             <div>
                 <strong>my-agent</strong>
-                <span>Java 面试桌宠</span>
             </div>
             <button class="icon-button sidebar-close" id="sidebarClose" type="button" title="关闭历史记录" aria-label="关闭历史记录">×</button>
         </div>
@@ -46,6 +45,7 @@
                 <span id="conversationSubtitle">选择模式，然后开始提问</span>
             </div>
             <button class="outline-button" id="startInterviewButton" type="button" title="开始正式面试">正式面试</button>
+            <button class="outline-button" id="openReviewButton" type="button">今日复习</button>
             <div class="mode-switch" role="group" aria-label="对话模式">
                 <button type="button" data-mode="general">普通对话</button>
                 <button type="button" data-mode="interview" class="active">Java 面试</button>
@@ -57,9 +57,17 @@
                 <div class="interview-setup" id="interviewSetup">
                     <div class="interview-heading">
                         <span class="eyebrow">TRAINING SESSION</span>
-                        <h1>开始一场 Java 面试</h1>
-                        <p>选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。</p>
+                        <h1 id="trainingSetupTitle">开始一场 Java 面试</h1>
+                        <p id="trainingSetupDescription">选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。</p>
                     </div>
+                    <section id="reviewSetup" hidden aria-label="今日待复习题目">
+                        <p id="reviewDueCount" role="status">正在查询到期题目…</p>
+                        <ol class="review-due-list" id="reviewDueList"></ol>
+                        <form class="interview-form" id="reviewForm">
+                            <label>本次题数<input id="reviewLimit" type="number" min="1" max="20" value="5" required></label>
+                            <button class="primary-button" id="startReviewButton" type="submit" disabled>开始复习</button>
+                        </form>
+                    </section>
                     <form class="interview-form" id="interviewForm">
                         <label>目标岗位<input id="interviewRole" value="Java 后端开发" maxlength="120" required></label>
                         <label>面试方向<input id="interviewDirection" value="Java 基础与并发" maxlength="120" required></label>
@@ -104,6 +112,7 @@
                         <div class="feedback-section"><h3>改进建议</h3><div id="interviewSuggestions"></div></div>
                         <p class="follow-up-progress" id="followUpProgress"></p>
                         <p class="follow-up-hint" id="followUpHint"></p>
+                        <p class="review-schedule-hint" id="reviewScheduleHint" role="status"></p>
                         <button class="primary-button" id="nextInterviewButton" type="button">继续</button>
                     </article>
                     <article class="interview-report" id="interviewReport" hidden>
@@ -165,6 +174,6 @@
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="/attachment-preview.js?v=20260916-1"></script>
-<script src="/app.js?v=20260916-1"></script>
+<script src="/app.js?v=20260918-4"></script>
 </body>
 </html>

@@ -38,6 +38,8 @@ public class MyAgentDesktopApplication extends Application {
     private static final double DEFAULT_PET_SIZE = 170;
     private static final double DOCKED_PET_SIZE = 76;
     private static final double EDGE_SNAP_DISTANCE = 22;
+    /** 从停靠恢复时离开吸附区的安全边距，避免恢复后一拖动就被重新吸附停靠 */
+    private static final double DOCK_RESTORE_MARGIN = EDGE_SNAP_DISTANCE + 24;
     private static final double DOCK_PAUSE_MILLIS = 620;
     private static final double DOCK_ANIMATION_MILLIS = 220;
     private static final double HOVER_RETRACT_DELAY_MILLIS = 420;
@@ -129,7 +131,7 @@ public class MyAgentDesktopApplication extends Application {
         });
 
         Stage stage = new Stage();
-        stage.setTitle("my-agent - Java 面试桌宠");
+        stage.setTitle(" ");
         stage.getIcons().add(petImage);
         stage.setMinWidth(900);
         stage.setMinHeight(620);
@@ -484,20 +486,20 @@ public class MyAgentDesktopApplication extends Application {
         applyPetVisual(false);
         switch (edge) {
             case LEFT -> {
-                petStage.setX(bounds.getMinX() + 8);
+                petStage.setX(bounds.getMinX() + DOCK_RESTORE_MARGIN);
                 petStage.setY(clamp(petStage.getY(), bounds.getMinY() + 8, bounds.getMaxY() - petSize - 8));
             }
             case RIGHT -> {
-                petStage.setX(bounds.getMaxX() - petSize - 8);
+                petStage.setX(bounds.getMaxX() - petSize - DOCK_RESTORE_MARGIN);
                 petStage.setY(clamp(petStage.getY(), bounds.getMinY() + 8, bounds.getMaxY() - petSize - 8));
             }
             case TOP -> {
                 petStage.setX(clamp(petStage.getX(), bounds.getMinX() + 8, bounds.getMaxX() - petSize - 8));
-                petStage.setY(bounds.getMinY() + 8);
+                petStage.setY(bounds.getMinY() + DOCK_RESTORE_MARGIN);
             }
             case BOTTOM -> {
                 petStage.setX(clamp(petStage.getX(), bounds.getMinX() + 8, bounds.getMaxX() - petSize - 8));
-                petStage.setY(bounds.getMaxY() - petSize - 8);
+                petStage.setY(bounds.getMaxY() - petSize - DOCK_RESTORE_MARGIN);
             }
         }
     }
