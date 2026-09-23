@@ -24,7 +24,7 @@ class QuestionControllerTest {
     void shouldReturnAllQuestions() throws Exception {
         mockMvc.perform(get("/api/questions"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(107)));
+                .andExpect(jsonPath("$", hasSize(214)));
     }
 
     @Test
