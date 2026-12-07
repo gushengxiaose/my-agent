@@ -61,7 +61,8 @@ const server = createServer(async (req, res) => {
 (async () => {
     await mkdir(output, { recursive: true });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch({ channel: process.env.PREVIEW_BROWSER || 'msedge', headless: true });
+    const browser = await chromium.launch({ headless: true,
+        channel: process.env.PREVIEW_BROWSER === 'bundled' ? undefined : (process.env.PREVIEW_BROWSER || 'msedge') });
     try {
         const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
         const page = await context.newPage();
