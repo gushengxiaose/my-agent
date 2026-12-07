@@ -1,0 +1,32 @@
+name: Optional real dependency integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Start disposable MySQL, Redis and Qdrant
+        run: docker compose -p my-agent-it -f test/integration/compose.yaml up -d --wait
+      - name: Test migrations, transactions, Lua and vector upserts
+        env:
+          RUN_DEPENDENCY_IT: 'true'
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=MySqlReliabilityIT,RedisMemoryIT,QdrantVectorIT test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-dependency-test-reports
+          path: target/surefire-reports/
+      - name: Stop this workflow's disposable dependencies
+        if: always()
+        run: docker compose -p my-agent-it -f test/integration/compose.yaml down --volumes

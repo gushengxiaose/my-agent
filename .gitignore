@@ -2,6 +2,7 @@ HELP.md
 target/
 data/
 src/main/resources/application-qwen.yaml
+src/main/resources/application-local.yaml
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

@@ -30,7 +30,7 @@ class GeneratedKnowledgeServiceTest {
         repository = mock(GeneratedKnowledgeJpaRepository.class);
         classifier = mock(GeneratedKnowledgeClassifier.class);
         ragKnowledgeService = mock(RagKnowledgeService.class);
-        service = new GeneratedKnowledgeService(repository, classifier, ragKnowledgeService);
+        service = new GeneratedKnowledgeService(repository, classifier);
         given(repository.save(any(GeneratedKnowledgeEntity.class)))
                 .willAnswer(invocation -> invocation.getArgument(0));
     }
@@ -55,7 +55,8 @@ class GeneratedKnowledgeServiceTest {
 
         assertEquals(KnowledgeReviewStatus.APPROVED, result.status());
         assertEquals("reviewer-a", result.reviewedBy());
-        verify(ragKnowledgeService).indexQuestion(any(InterviewQuestion.class));
+        assertEquals("RETRY_PENDING", result.publicationState());
+        verify(ragKnowledgeService, never()).indexQuestion(any());
     }
 
     @Test

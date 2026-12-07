@@ -59,7 +59,7 @@ class ConversationServiceRoutingTest {
                 CONVERSATION_ID, "时间查询", ConversationMode.GENERAL, NOW, NOW
         );
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(List.of());
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(List.of());
         given(conversationRepository.findRecentMessages(CONVERSATION_ID, 20)).willReturn(List.of());
         given(timeService.currentTime()).willReturn("现在时间是：2026-08-22 12:00:00");
 

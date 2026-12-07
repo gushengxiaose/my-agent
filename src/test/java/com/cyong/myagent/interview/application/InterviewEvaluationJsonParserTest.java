@@ -31,12 +31,17 @@ class InterviewEvaluationJsonParserTest {
                   "missingKnowledgePoints": [],
                   "misconceptions": [],
                   "suggestions": [],
+                  "scoreReason": "MODEL_EXPLANATION",
+                  "shortcomings": [],
+                  "recommendedAnswer": "参考答案",
                   "needsFollowUp": false,
                   "recommendedFollowUpQuestion": "",
                   "references": ["other-question"]
                 }
                 """, question, "HashMap 使用数组。");
 
+        assertEquals("MODEL_EXPLANATION", result.scoreReason());
+        assertEquals(com.cyong.myagent.interview.domain.EvaluationSource.MODEL, result.source());
         assertEquals(List.of(question.id()), result.references());
     }
 
@@ -100,5 +105,29 @@ class InterviewEvaluationJsonParserTest {
         assertFalse(result.scoreReason().isBlank());
         assertFalse(result.shortcomings().isEmpty());
         assertFalse(result.recommendedAnswer().isBlank());
+    }
+    @Test
+    void rejectsInvalidRawScoresAndAcceptsPerfectAnswerWithoutShortcomings() throws Exception {
+        var mapper = new ObjectMapper();
+        var parser = new InterviewEvaluationJsonParser(mapper);
+        var question = new InterviewQuestion(1, "HashMap", "Java", "中等", List.of("HashMap"), List.of("数组"), "答案", "详细答案");
+        var valid = mapper.createObjectNode();
+        for (String name : List.of("totalScore", "correctness", "completeness", "principleDepth", "expression")) valid.put(name, 95);
+        for (String name : List.of("coveredKnowledgePoints", "missingKnowledgePoints", "misconceptions", "suggestions", "shortcomings", "references")) valid.putArray(name);
+        valid.put("scoreReason", "完整正确").put("recommendedAnswer", "参考答案").put("needsFollowUp", false);
+        assertEquals(com.cyong.myagent.interview.domain.EvaluationSource.MODEL,
+                parser.parseOrFallback(valid.toString(), question, "回答").source());
+        for (int score : new int[]{-1, 101, 999}) {
+            var invalid = valid.deepCopy(); invalid.put("totalScore", score);
+            var result = parser.parseOrFallback(invalid.toString(), question, "回答");
+            assertEquals(com.cyong.myagent.interview.domain.EvaluationSource.FALLBACK, result.source());
+            assertFalse(result.updatesLearningState());
+        }
+        var missing = valid.deepCopy(); missing.remove("correctness");
+        assertFalse(parser.parseOrFallback(missing.toString(), question, "回答").updatesLearningState());
+        var coerced = valid.deepCopy(); coerced.put("correctness", "95");
+        assertFalse(parser.parseOrFallback(coerced.toString(), question, "回答").updatesLearningState());
+        var inconsistent = valid.deepCopy(); inconsistent.put("totalScore", 10);
+        assertFalse(parser.parseOrFallback(inconsistent.toString(), question, "回答").updatesLearningState());
     }
 }

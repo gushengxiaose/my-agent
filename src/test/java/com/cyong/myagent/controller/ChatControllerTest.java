@@ -2,7 +2,7 @@ package com.cyong.myagent.controller;
 
 import com.cyong.myagent.application.AskQuestionService;
 import com.cyong.myagent.application.ChatAnswer;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;

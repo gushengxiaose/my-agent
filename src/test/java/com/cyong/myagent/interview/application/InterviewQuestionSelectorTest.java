@@ -17,6 +17,29 @@ import static org.mockito.Mockito.mock;
 class InterviewQuestionSelectorTest {
 
     @Test
+    void topicSwitchPrefersAnotherRequestedCategoryOverRagAndDueQuestions() {
+        var previous = question("asked", "HashMap", "数组");
+        var sameTopic = question("sibling", "HashMap 扩容", "扩容");
+        var mysql = new InterviewQuestion("mysql", 1, "mysql", "事务", "MySQL", "中等",
+                List.of(), List.of(), "答案", "详细答案");
+        var redis = new InterviewQuestion("redis", 1, "redis", "缓存", "Redis", "中等",
+                List.of(), List.of(), "答案", "详细答案");
+        var repository = mock(QuestionRepository.class);
+        var review = mock(InterviewQuestionReviewService.class);
+        given(repository.findAll()).willReturn(List.of(previous, sameTopic, mysql, redis));
+        given(review.findDueQuestionIds()).willReturn(List.of(sameTopic.id()));
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class),
+                mock(InterviewKnowledgeMasteryService.class), review);
+        var criteria = new InterviewQuestionSelector.SelectionCriteria("Java 后端", "Java 集合、MySQL",
+                "中等", Set.of(previous.id()), List.of(), previous.category());
+
+        assertEquals(mysql.id(), selector.select(criteria, List.of(sameTopic, redis)).id());
+
+        given(repository.findAll()).willReturn(List.of(previous, sameTopic));
+        assertEquals(sameTopic.id(), selector.select(criteria, List.of()).id());
+    }
+
+    @Test
     void shouldPreferSiblingQuestionForAWeakKnowledgePoint() {
         InterviewQuestion first = question("java-collection-1", "HashMap 基础", "数组");
         InterviewQuestion sibling = question("java-collection-2", "HashMap 扩容", "数组", "扩容");
@@ -101,5 +124,39 @@ class InterviewQuestionSelectorTest {
                 mock(InterviewKnowledgeMasteryService.class), review);
         assertEquals("q2", selector.selectPlanned(List.of("q1", "q2"), Set.of("q1")).id());
         org.mockito.Mockito.verifyNoInteractions(review);
+    }
+    @Test
+    void fullyMasteredConceptAddsNoWeaknessAndUnseenQuestionIsExplored() {
+        var practiced = question("known", "HashMap", "数组");
+        var unseen = question("new", "HashMap", "数组");
+        var repository = mock(QuestionRepository.class);
+        var mastery = mock(InterviewKnowledgeMasteryService.class);
+        given(repository.findAll()).willReturn(List.of(practiced, unseen));
+        given(mastery.findAll()).willReturn(List.of(new MasterySnapshot("known", "数组", 9,
+                BigDecimal.valueOf(100), Instant.now(), List.of(), "MASTERED")));
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class), mastery,
+                mock(InterviewQuestionReviewService.class));
+        assertEquals("new", selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(), List.of()), List.of()).id());
+    }
+
+    @Test
+    void duplicateConceptObservationsDoNotAccumulateWeight() {
+        var array = question("array", "数组实现", "数组");
+        var resize = question("resize", "扩容实现", "扩容");
+        var repository = mock(QuestionRepository.class);
+        var mastery = mock(InterviewKnowledgeMasteryService.class);
+        given(repository.findAll()).willReturn(List.of(array, resize));
+        var now = Instant.now();
+        var weak = new MasterySnapshot("other", "扩容", 1, BigDecimal.valueOf(10), now, List.of(), "WEAK");
+        var moderate = new MasterySnapshot("other2", "数组", 1, BigDecimal.valueOf(60), now, List.of(), "WEAK");
+        var observations = new java.util.ArrayList<MasterySnapshot>();
+        observations.add(weak);
+        for (int i = 0; i < 100; i++) observations.add(moderate);
+        given(mastery.findAll()).willReturn(observations);
+        var selector = new InterviewQuestionSelector(repository, mock(RagKnowledgeService.class), mastery,
+                mock(InterviewQuestionReviewService.class));
+        assertEquals("resize", selector.select(new InterviewQuestionSelector.SelectionCriteria(
+                "Java", "Java 集合", "中等", Set.of(), List.of()), List.of()).id());
     }
 }

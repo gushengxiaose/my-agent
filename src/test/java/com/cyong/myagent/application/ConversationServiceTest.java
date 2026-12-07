@@ -1,5 +1,7 @@
 package com.cyong.myagent.application;
 
+import com.cyong.myagent.domain.QuestionReference;
+
 import com.cyong.myagent.domain.Conversation;
 import com.cyong.myagent.domain.ConversationMessage;
 import com.cyong.myagent.domain.ConversationMode;
@@ -52,7 +54,7 @@ class ConversationServiceTest {
         Conversation conversation = conversation(ConversationMode.INTERVIEW);
         QuestionReference reference = new QuestionReference(1L, "HashMap 的底层实现原理");
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(List.of());
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(List.of());
         given(conversationRepository.findRecentMessages(CONVERSATION_ID, 20)).willReturn(List.of());
         given(askQuestionService.ask("HashMap 是什么？"))
                 .willReturn(new ChatAnswer("RAG 回答", List.of(reference)));
@@ -69,7 +71,7 @@ class ConversationServiceTest {
     void shouldReportUserVisibleProgressForKnowledgeBaseAnswer() {
         Conversation conversation = conversation(ConversationMode.INTERVIEW);
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(List.of());
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(List.of());
         given(conversationRepository.findRecentMessages(CONVERSATION_ID, 20)).willReturn(List.of());
         given(askQuestionService.ask("HashMap 是什么？"))
                 .willReturn(new ChatAnswer("RAG 回答", List.of(new QuestionReference("hashmap-1", "HashMap"))));
@@ -87,7 +89,7 @@ class ConversationServiceTest {
         Conversation conversation = conversation(ConversationMode.INTERVIEW);
         List<ConversationMessage> history = List.of(message(1L, "user", "上一问", NOW.minusSeconds(60)));
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(history);
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(history);
         given(askQuestionService.ask("解释一下操作系统死锁"))
                 .willReturn(new ChatAnswer("题库未命中", List.of()));
         given(qwenChatService.chat("解释一下操作系统死锁", history)).willReturn("千问回答");
@@ -109,7 +111,7 @@ class ConversationServiceTest {
         );
         String message = "redis保存缓存时中文乱码是什么原因";
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(history);
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(history);
         given(qwenChatService.chat(message, history)).willReturn("AI 生成的 Redis 中文编码排查建议");
         given(askQuestionService.ask(message)).willReturn(new ChatAnswer("题库未命中", List.of()));
         List<ConversationProgress> progress = new ArrayList<>();
@@ -133,7 +135,7 @@ class ConversationServiceTest {
                 message(2L, "assistant", "你好，小勇", NOW.minusSeconds(119))
         );
         given(conversationRepository.findById(CONVERSATION_ID)).willReturn(Optional.of(conversation));
-        given(recentConversationMemory.get(CONVERSATION_ID)).willReturn(List.of());
+        given(recentConversationMemory.get(CONVERSATION_ID, NOW)).willReturn(List.of());
         given(conversationRepository.findRecentMessages(CONVERSATION_ID, 20)).willReturn(history);
         given(qwenChatService.chat("我叫什么？", history)).willReturn("你叫小勇");
 
@@ -163,7 +165,7 @@ class ConversationServiceTest {
         assertEquals(expectedAssistantContent, assistantMessage.content());
         assertEquals("assistant", assistantMessage.role());
         assertEquals(expectedReferences, assistantMessage.references());
-        verify(recentConversationMemory).append(CONVERSATION_ID, List.of(userMessage, assistantMessage));
+        verify(recentConversationMemory).append(CONVERSATION_ID, List.of(userMessage, assistantMessage), NOW);
     }
 
     private Conversation conversation(ConversationMode mode) {

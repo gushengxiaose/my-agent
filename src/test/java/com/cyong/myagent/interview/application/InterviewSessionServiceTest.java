@@ -89,6 +89,7 @@ class InterviewSessionServiceTest {
                         .filter(item -> item.getSessionId().equals(invocation.getArgument(0)))
                         .max(java.util.Comparator.comparingInt(InterviewTurnEntity::getSequenceNo)));
         given(questionRepository.findAll()).willReturn(List.of(question));
+        given(questionRepository.findById(question.id())).willReturn(Optional.of(question));
         given(questionSelector.retrieveCandidates(any(InterviewQuestionSelector.SelectionCriteria.class)))
                 .willReturn(List.of(question));
         given(questionSelector.select(any(InterviewQuestionSelector.SelectionCriteria.class), anyList()))
@@ -110,38 +111,36 @@ class InterviewSessionServiceTest {
     }
 
     @Test
-    void shouldKeepFinalQuestionOpenWhenItNeedsFollowUp() {
+    void weakFinalMockAnswerCompletesTheInterview() {
         InterviewSessionView created = service.create("Java 后端开发", "Java 集合", "中等", 1);
 
         InterviewAnswerResult first = service.submitAnswer(created.id(), "HashMap 使用数组保存数据。");
 
-        assertFalse(first.completed());
-        assertTrue(first.canContinue());
-        assertEquals("FOLLOW_UP", first.session().status());
-
-        InterviewSessionView followUp = service.next(created.id());
-
-        assertEquals("WAITING_FOR_ANSWER", followUp.status());
-        assertTrue(followUp.currentQuestion().followUp());
-    }
-
-    @Test
-    void shouldCompleteAfterFollowUpInsteadOfCreatingAnotherFollowUp() {
-        InterviewSessionView created = service.create("Java 后端开发", "Java 集合", "中等", 1);
-        service.submitAnswer(created.id(), "HashMap 使用数组保存数据。");
-        service.next(created.id());
-
-        InterviewAnswerResult result = service.submitAnswer(created.id(), "还可以通过链表或红黑树处理冲突。");
-
-        assertTrue(result.completed());
-        assertFalse(result.canContinue());
-        assertEquals("COMPLETED", result.session().status());
+        assertTrue(first.completed());
+        assertFalse(first.evaluation().needsFollowUp());
+        assertEquals(List.of("红黑树"), first.evaluation().missingKnowledgePoints());
         verify(reportService).generate(any(InterviewSessionEntity.class), anyList());
     }
 
     @Test
+    void weakMockAnswerSelectsAnotherTopicWithoutSearchingForTheMissingPoint() {
+        String direction = "Java 集合、MySQL";
+        InterviewSessionView created = service.create("Java 后端开发", direction, "中等", 2);
+        var other = InterviewQuestionReviewServiceTest.question("next");
+        var nextCriteria = new InterviewQuestionSelector.SelectionCriteria(
+                "Java 后端开发", direction, "中等", java.util.Set.of(question.id()), List.of(), question.category());
+        given(questionSelector.select(eq(nextCriteria), anyList())).willReturn(other);
+        service.submitAnswer(created.id(), "HashMap 使用数组保存数据。");
+        var next = service.next(created.id());
+        assertEquals(other.id(), next.currentQuestion().knowledgeId());
+        assertFalse(next.currentQuestion().followUp());
+        verify(questionSelector).retrieveCandidates(nextCriteria);
+    }
+
+    @Test
     void shouldStopAfterTwoFollowUpsEvenWhenEvaluatorStillRequestsMore() {
-        InterviewSessionView created = service.create("Java 后端开发", "Java 集合", "中等", 1);
+        given(questionSelector.reviewPlan(1)).willReturn(List.of(question));
+        InterviewSessionView created = service.createReview(1);
         service.submitAnswer(created.id(), "HashMap 使用数组保存数据。");
         service.next(created.id());
         service.submitAnswer(created.id(), "补充链表处理冲突。");
@@ -169,13 +168,14 @@ class InterviewSessionServiceTest {
 
     @Test
     void followUpAndDuplicateSubmissionDoNotAdvanceScheduleAgain() {
-        var created = service.create("Java", "Java 集合", "中等", 1);
+        given(questionSelector.reviewPlan(1)).willReturn(List.of(question));
+        var created = service.createReview(1);
         service.submitAnswer(created.id(), "数组");
         assertThrows(InterviewSessionStateException.class, () -> service.submitAnswer(created.id(), "重复请求"));
         service.next(created.id());
         service.submitAnswer(created.id(), "链表和红黑树");
         verify(masteryService, times(1)).recordReview(eq(question), any(), any());
-        verify(masteryService, times(2)).record(eq(question), any(), any());
+        verify(masteryService, times(2)).record(eq(question), anyString(), any(), any());
     }
 
     @Test

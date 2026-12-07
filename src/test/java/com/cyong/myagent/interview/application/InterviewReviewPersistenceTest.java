@@ -6,12 +6,16 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @Transactional
@@ -24,12 +28,58 @@ class InterviewReviewPersistenceTest {
     @Autowired InterviewSessionJpaRepository sessionRepository;
     @Autowired QuestionRepository questions;
     @Autowired EntityManager entityManager;
+    @MockitoBean ResumeScenarioQuestionGenerator scenarios;
+
+    @Test
+    void scoresResumeScenarioOutsideTheBankAndIncludesItInTheFinalReport() {
+        String resume = "负责 RabbitMQ 消费去重和失败重试";
+        String prompt = "假设 RabbitMQ 消费者提交数据库事务后未发送 ACK，消息被再次投递。你如何避免重复扣款？";
+        var question = new com.cyong.myagent.domain.InterviewQuestion(
+                "resume-scenario-test", 1, ResumeScenarioQuestionGenerator.SOURCE, prompt,
+                "RabbitMQ", "中等", List.of(), List.of("幂等键", "事务"),
+                "幂等键、事务", "将幂等记录和扣款放入同一个事务，提交后再确认消息。", true);
+        when(scenarios.generate(eq(resume), any(), anyList())).thenReturn(Optional.of(question));
+
+        var session = sessions.create("Java 后端", "Java 集合", "中等", 2, resume);
+        assertTrue(sessions.submitAnswer(session.id(), "不知道").canContinue());
+        entityManager.flush();
+        entityManager.clear();
+
+        var next = sessions.next(session.id());
+        assertEquals(prompt, next.currentQuestion().questionText());
+        assertFalse(next.currentQuestion().followUp());
+        assertTrue(questions.findById(question.id()).isEmpty());
+        entityManager.flush();
+        entityManager.clear();
+
+        var result = sessions.submitAnswer(session.id(), "数据库使用唯一幂等键，将扣款与幂等记录写入同一事务。");
+        assertTrue(result.completed());
+        assertNull(result.review());
+        assertTrue(result.evaluation().coveredKnowledgePoints().containsAll(question.keywords()));
+        assertEquals(prompt, sessions.report(session.id()).turns().get(1).questionText());
+        assertTrue(states.findById(question.id()).isEmpty());
+    }
+
+    @Test
+    void usesBankWhenScenarioGenerationIsUnavailable() {
+        String resume = "负责 RabbitMQ 消费去重";
+        when(scenarios.generate(eq(resume), any(), anyList())).thenReturn(Optional.empty());
+        var session = sessions.create("Java 后端", "Java 集合、MySQL", "中等", 2, resume);
+        sessions.submitAnswer(session.id(), "不知道");
+
+        var next = sessions.next(session.id());
+        assertTrue(questions.findById(next.currentQuestion().knowledgeId()).isPresent());
+        assertNotEquals(session.currentQuestion().knowledgeId(), next.currentQuestion().knowledgeId());
+        verify(scenarios).generate(eq(resume), any(), anyList());
+    }
 
     @Test
     void keepsKnowledgePointStatsButOnlyOneReviewAndUsesInclusiveDueBoundary() {
         var question = questions.findAll().get(0);
         var time = Instant.parse("2026-09-17T03:00:00Z");
-        var evaluation = Sm2SchedulerTest.evaluation(85, List.of());
+        var evaluation = new com.cyong.myagent.interview.domain.InterviewEvaluation(
+                85, 85, 85, 85, 85, InterviewEvaluationSupport.focusKnowledgePoints(question, question.title()),
+                List.of(), List.of(), List.of(), false, "", List.of(question.id()));
         mastery.record(question, evaluation, time);
         var first = mastery.recordReview(question, evaluation, time);
         entityManager.flush();

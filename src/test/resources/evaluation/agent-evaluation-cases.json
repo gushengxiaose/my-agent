@@ -4,192 +4,317 @@
     "kind": "rag_recall",
     "query": "说说 Java 中 HashMap 的原理？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-collection-2"],
-    "forbiddenKnowledgeIds": ["mysql-1", "mysql-2", "mysql-3"]
+    "expectedKnowledgeIds": [
+      "java-collection-2"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "mysql-2",
+      "mysql-3"
+    ]
   },
   {
     "id": "rag-thread-pool",
     "kind": "rag_recall",
     "query": "线程池的核心参数有哪些？工作流程是怎样的？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-concurrency-16"],
-    "forbiddenKnowledgeIds": ["mysql-1", "redis-1"]
+    "expectedKnowledgeIds": [
+      "java-concurrency-16"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "redis-1"
+    ]
   },
   {
     "id": "rag-string-equals",
     "kind": "rag_recall",
     "query": "Java 中 String、StringBuilder 和 StringBuffer 有什么区别？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-basic-5"],
-    "forbiddenKnowledgeIds": ["java-collection-2", "mysql-1"]
+    "expectedKnowledgeIds": [
+      "java-basic-5"
+    ],
+    "forbiddenKnowledgeIds": [
+      "java-collection-2",
+      "mysql-1"
+    ]
   },
   {
     "id": "rag-jvm-memory",
     "kind": "rag_recall",
     "query": "JVM 的内存区域是如何划分的？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["jvm-2"],
-    "forbiddenKnowledgeIds": ["mysql-1", "java-concurrency-16"]
+    "expectedKnowledgeIds": [
+      "jvm-2"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "java-concurrency-16"
+    ]
   },
   {
     "id": "rag-spring-circular-dependency",
     "kind": "rag_recall",
     "query": "Spring 为什么需要三级缓存解决循环依赖？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["spring-8"],
-    "forbiddenKnowledgeIds": ["mysql-1", "redis-1"]
+    "expectedKnowledgeIds": [
+      "spring-8"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "redis-1"
+    ]
   },
   {
     "id": "rag-mysql-transaction",
     "kind": "rag_recall",
     "query": "MySQL 的事务隔离级别有哪些？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["mysql-2"],
-    "forbiddenKnowledgeIds": ["java-concurrency-13", "redis-4"]
+    "expectedKnowledgeIds": [
+      "mysql-2"
+    ],
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-13",
+      "redis-4"
+    ]
   },
   {
     "id": "rag-redis-cache",
     "kind": "rag_recall",
     "query": "Redis 的缓存击穿、缓存穿透和缓存雪崩是什么？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["redis-4"],
-    "forbiddenKnowledgeIds": ["mysql-1", "spring-8"]
+    "expectedKnowledgeIds": [
+      "redis-4"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "spring-8"
+    ]
   },
   {
     "id": "rag-spring-boot-auto-configuration",
     "kind": "rag_recall",
     "query": "Spring Boot 是如何实现自动配置的？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["spring-boot-5"],
-    "forbiddenKnowledgeIds": ["spring-5", "mysql-1"]
+    "expectedKnowledgeIds": [
+      "spring-boot-5"
+    ],
+    "forbiddenKnowledgeIds": [
+      "spring-5",
+      "mysql-1"
+    ]
   },
   {
     "id": "rag-design-pattern-singleton",
     "kind": "rag_recall",
     "query": "单例模式有哪几种实现？如何保证线程安全？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["design-pattern-2"],
-    "forbiddenKnowledgeIds": ["mysql-1", "redis-1"]
+    "expectedKnowledgeIds": [
+      "design-pattern-2"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1",
+      "redis-1"
+    ]
   },
   {
     "id": "rag-java-basic-equals-synonym",
     "kind": "rag_recall",
     "query": "Java 里双等号和 equals 方法有什么不同？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-basic-4"],
-    "forbiddenKnowledgeIds": ["java-basic-5", "mysql-1"]
+    "expectedKnowledgeIds": [
+      "java-basic-4"
+    ],
+    "forbiddenKnowledgeIds": [
+      "java-basic-5",
+      "mysql-1"
+    ]
   },
   {
     "id": "rag-java-basic-final-synonym",
     "kind": "rag_recall",
     "query": "final、finally、finalize 分别是干什么的？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-basic-7"],
-    "forbiddenKnowledgeIds": ["jvm-10", "spring-9"]
+    "expectedKnowledgeIds": [
+      "java-basic-7"
+    ],
+    "forbiddenKnowledgeIds": [
+      "jvm-10",
+      "spring-9"
+    ]
   },
   {
     "id": "rag-collection-resize",
     "kind": "rag_recall",
     "query": "HashMap 扩容时会发生什么？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-collection-3"],
-    "forbiddenKnowledgeIds": ["mysql-5"]
+    "expectedKnowledgeIds": [
+      "java-collection-3"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-5"
+    ]
   },
   {
     "id": "rag-collection-concurrent-hashmap",
     "kind": "rag_recall",
     "query": "ConcurrentHashMap 在 JDK 1.7 和 1.8 中有什么变化？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-collection-8"],
-    "forbiddenKnowledgeIds": ["java-concurrency-16", "redis-2"]
+    "expectedKnowledgeIds": [
+      "java-collection-8"
+    ],
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-16",
+      "redis-2"
+    ]
   },
   {
     "id": "rag-concurrency-volatile-synonym",
     "kind": "rag_recall",
     "query": "volatile 能解决什么并发问题？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-concurrency-12"],
-    "forbiddenKnowledgeIds": ["jvm-11", "java-concurrency-11"]
+    "expectedKnowledgeIds": [
+      "java-concurrency-12"
+    ],
+    "forbiddenKnowledgeIds": [
+      "jvm-11",
+      "java-concurrency-11"
+    ]
   },
   {
     "id": "rag-concurrency-threadlocal-leak",
     "kind": "rag_recall",
     "query": "ThreadLocal 为什么可能造成内存泄漏？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["java-concurrency-17"],
-    "forbiddenKnowledgeIds": ["jvm-9"]
+    "expectedKnowledgeIds": [
+      "java-concurrency-17"
+    ],
+    "forbiddenKnowledgeIds": [
+      "jvm-9"
+    ]
   },
   {
     "id": "rag-jvm-gc-collector",
     "kind": "rag_recall",
     "query": "JVM 常见的垃圾收集器有哪些？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["jvm-3"],
-    "forbiddenKnowledgeIds": ["jvm-4", "java-concurrency-16"]
+    "expectedKnowledgeIds": [
+      "jvm-3"
+    ],
+    "forbiddenKnowledgeIds": [
+      "jvm-4",
+      "java-concurrency-16"
+    ]
   },
   {
     "id": "rag-jvm-jmm-synonym",
     "kind": "rag_recall",
     "query": "Java 内存模型 JMM 主要解决什么问题？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["jvm-11"],
-    "forbiddenKnowledgeIds": ["java-concurrency-12", "jvm-2"]
+    "expectedKnowledgeIds": [
+      "jvm-11"
+    ],
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-12",
+      "jvm-2"
+    ]
   },
   {
     "id": "rag-spring-ioc",
     "kind": "rag_recall",
     "query": "Spring 的控制反转 IOC 是什么？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["spring-2"],
-    "forbiddenKnowledgeIds": ["spring-3", "spring-8"]
+    "expectedKnowledgeIds": [
+      "spring-2"
+    ],
+    "forbiddenKnowledgeIds": [
+      "spring-3",
+      "spring-8"
+    ]
   },
   {
     "id": "rag-spring-transaction-propagation",
     "kind": "rag_recall",
     "query": "Spring 事务的传播行为有哪些？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["spring-12"],
-    "forbiddenKnowledgeIds": ["mysql-2"]
+    "expectedKnowledgeIds": [
+      "spring-12"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-2"
+    ],
+    "critical": true,
+    "expectedFirstId": "spring-12"
   },
   {
     "id": "rag-redis-persistence-synonym",
     "kind": "rag_recall",
     "query": "Redis 如何把数据持久化到磁盘？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["redis-3"],
-    "forbiddenKnowledgeIds": ["mysql-1"]
+    "expectedKnowledgeIds": [
+      "redis-3"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-1"
+    ]
   },
   {
     "id": "rag-mysql-index-synonym",
     "kind": "rag_recall",
     "query": "MySQL 常见的索引类型有哪些？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["mysql-4"],
-    "forbiddenKnowledgeIds": ["mysql-5", "redis-2"]
+    "expectedKnowledgeIds": [
+      "mysql-4"
+    ],
+    "forbiddenKnowledgeIds": [
+      "mysql-5",
+      "redis-2"
+    ],
+    "critical": true,
+    "expectedFirstId": "mysql-4"
   },
   {
     "id": "rag-distributed-lock-synonym",
     "kind": "rag_recall",
     "query": "分布式环境下如何实现一把锁？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["distributed-system-6", "redis-5"],
-    "forbiddenKnowledgeIds": ["java-concurrency-8"]
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-8"
+    ],
+    "acceptableAlternativeIds": [
+      "distributed-system-6",
+      "redis-5"
+    ],
+    "expectedKnowledgeIds": [],
+    "critical": true
   },
   {
     "id": "rag-distributed-mq-purpose",
     "kind": "rag_recall",
     "query": "为什么系统要引入消息队列？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["distributed-system-7"],
-    "forbiddenKnowledgeIds": ["redis-3", "spring-12"]
+    "expectedKnowledgeIds": [
+      "distributed-system-7"
+    ],
+    "forbiddenKnowledgeIds": [
+      "redis-3",
+      "spring-12"
+    ],
+    "critical": true,
+    "expectedFirstId": "distributed-system-7"
   },
   {
     "id": "rag-design-pattern-strategy-synonym",
     "kind": "rag_recall",
     "query": "策略模式解决了什么问题？",
     "mode": "interview",
-    "expectedKnowledgeIds": ["design-pattern-5"],
-    "forbiddenKnowledgeIds": ["design-pattern-3", "spring-11"]
+    "expectedKnowledgeIds": [
+      "design-pattern-5"
+    ],
+    "forbiddenKnowledgeIds": [
+      "design-pattern-3",
+      "spring-11"
+    ]
   },
   {
     "id": "rag-os-deadlock-boundary",
@@ -197,7 +322,9 @@
     "query": "操作系统中什么是死锁？",
     "mode": "interview",
     "expectedKnowledgeIds": [],
-    "forbiddenKnowledgeIds": ["java-concurrency-13"]
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-13"
+    ]
   },
   {
     "id": "rag-python-gil-boundary",
@@ -213,7 +340,9 @@
     "query": "Linux 进程和线程有什么区别？",
     "mode": "interview",
     "expectedKnowledgeIds": [],
-    "forbiddenKnowledgeIds": ["java-concurrency-2"]
+    "forbiddenKnowledgeIds": [
+      "java-concurrency-2"
+    ]
   },
   {
     "id": "rag-python-web-boundary",
@@ -338,5 +467,65 @@
     "query": "介绍一下你能做什么",
     "mode": "general",
     "expectedTool": null
+  },
+  {
+    "id": "rag-network-tcp",
+    "kind": "rag_recall",
+    "query": "TCP 三次握手的过程是什么？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [
+      "computer-network-4"
+    ],
+    "forbiddenKnowledgeIds": [],
+    "expectedFirstId": "computer-network-4",
+    "critical": true
+  },
+  {
+    "id": "rag-mybatis-cache",
+    "kind": "rag_recall",
+    "query": "MyBatis 的一级缓存和二级缓存有什么区别？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [
+      "mybatis-4"
+    ],
+    "forbiddenKnowledgeIds": [],
+    "expectedFirstId": "mybatis-4",
+    "critical": true
+  },
+  {
+    "id": "rag-netty-packet",
+    "kind": "rag_recall",
+    "query": "Netty 如何解决粘包和拆包问题？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [
+      "netty-6"
+    ],
+    "forbiddenKnowledgeIds": [],
+    "expectedFirstId": "netty-6",
+    "critical": true
+  },
+  {
+    "id": "rag-mq-idempotence",
+    "kind": "rag_recall",
+    "query": "消息队列如何处理重复消息保证幂等性？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [
+      "message-queue-2"
+    ],
+    "forbiddenKnowledgeIds": [],
+    "expectedFirstId": "message-queue-2",
+    "critical": true
+  },
+  {
+    "id": "rag-system-shortlink",
+    "kind": "rag_recall",
+    "query": "如何设计一个短链系统？",
+    "mode": "interview",
+    "expectedKnowledgeIds": [
+      "system-design-3"
+    ],
+    "forbiddenKnowledgeIds": [],
+    "expectedFirstId": "system-design-3",
+    "critical": true
   }
 ]

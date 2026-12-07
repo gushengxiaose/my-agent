@@ -1,0 +1,24 @@
+# Disposable tests only: separate project, loopback ports, no production volumes.
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: it-only-password
+      MYSQL_DATABASE: my_agent_it
+    ports: ["127.0.0.1:13306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pit-only-password"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7.4
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  qdrant:
+    image: qdrant/qdrant:v1.13.0
+    ports: ["127.0.0.1:16334:6334"]

@@ -5,7 +5,7 @@ import com.cyong.myagent.attachment.application.AttachmentAnalysisService;
 import com.cyong.myagent.attachment.application.AttachmentProgress;
 import com.cyong.myagent.attachment.application.AttachmentRecommendation;
 import com.cyong.myagent.attachment.domain.AttachmentType;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import(SseTasks.class)
 @WebMvcTest(AttachmentController.class)
 class AttachmentControllerTest {
 

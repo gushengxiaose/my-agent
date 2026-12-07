@@ -103,8 +103,22 @@ class AgentRunServiceTest {
         );
         failedTool.fail(NOW.plusMillis(40), 40, "工具异常");
 
-        given(runRepository.findAll()).willReturn(List.of(groundedRun, generatedRun, failedRun));
-        given(stepRepository.findAll()).willReturn(List.of(successfulTool, failedTool));
+        var aggregates = mock(AgentRunRepository.Metrics.class);
+        given(aggregates.getTotalRuns()).willReturn(3L);
+        given(aggregates.getSucceededRuns()).willReturn(2L);
+        given(aggregates.getFailedRuns()).willReturn(1L);
+        given(aggregates.getMeasuredRuns()).willReturn(2L);
+        given(aggregates.getInterviewRuns()).willReturn(2L);
+        given(aggregates.getGroundedInterviewRuns()).willReturn(1L);
+        given(aggregates.getGeneratedRuns()).willReturn(1L);
+        given(aggregates.getRatedRuns()).willReturn(1L);
+        given(aggregates.getPositiveRatings()).willReturn(1L);
+        given(aggregates.getAverageDuration()).willReturn(230.0 / 3);
+        var tools = mock(AgentRunStepRepository.Metrics.class);
+        given(tools.getTotalTools()).willReturn(2L);
+        given(tools.getSucceededTools()).willReturn(1L);
+        given(runRepository.aggregateMetrics()).willReturn(aggregates);
+        given(stepRepository.aggregateMetrics()).willReturn(tools);
 
         AgentRunMetrics metrics = service.metrics();
 
@@ -158,6 +172,8 @@ class AgentRunServiceTest {
         given(stepRepository.findAll()).willReturn(List.of());
 
         serviceWithReportWriter.succeed(context);
+        org.mockito.Mockito.verifyNoInteractions(reportWriter);
+        serviceWithReportWriter.flushMetricsSnapshot();
 
         verify(reportWriter).write(org.mockito.ArgumentMatchers.any(AgentRunMetrics.class));
     }

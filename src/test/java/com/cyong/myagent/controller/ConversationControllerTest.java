@@ -2,7 +2,7 @@ package com.cyong.myagent.controller;
 
 import com.cyong.myagent.application.ConversationReply;
 import com.cyong.myagent.application.ConversationService;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import com.cyong.myagent.domain.Conversation;
 import com.cyong.myagent.domain.ConversationMessage;
 import com.cyong.myagent.domain.ConversationMode;
@@ -31,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import(SseTasks.class)
 @WebMvcTest(ConversationController.class)
 class ConversationControllerTest {
 
@@ -182,5 +183,24 @@ class ConversationControllerTest {
                 NOW,
                 NOW
         );
+    }
+    @Test
+    void rejectsOversizedInputBeforeBusinessCall() throws Exception {
+        mockMvc.perform(post("/api/conversations/any/chat").contentType(MediaType.APPLICATION_JSON)
+                .content(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                        java.util.Map.of("message", "x".repeat(2001)))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        org.mockito.Mockito.verifyNoInteractions(conversationService);
+    }
+
+    @Test
+    void sanitizesDependencyErrorsAndExposesStableRequestId() throws Exception {
+        given(conversationService.findAll()).willThrow(new org.springframework.dao.DataAccessResourceFailureException(
+                "jdbc:mysql://private-host password=secret /private/path"));
+        mockMvc.perform(get("/api/conversations"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("DEPENDENCY_UNAVAILABLE"))
+                .andExpect(jsonPath("$.requestId").isString())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret"))));
     }
 }

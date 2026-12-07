@@ -88,4 +88,17 @@ class RagKnowledgeServiceTest {
         assertTrue(result.get(0).category().contains("Java 基础"));
         assertFalse(result.get(0).title().contains("代码"));
     }
+    @Test
+    void shouldRetainChineseIntentAndRankTheRequestedQuestion() {
+        assertEquals("spring-12", ragKnowledgeService.retrieveQuestion("Spring 事务的传播行为有哪些？").get(0).id());
+        assertEquals("mysql-4", ragKnowledgeService.retrieveQuestion("MySQL 常见的索引类型有哪些？").get(0).id());
+        assertEquals("distributed-system-7", ragKnowledgeService.retrieveQuestion("为什么系统要引入消息队列？").get(0).id());
+    }
+
+    @Test
+    void genericGenerationUsesExistingJavaQuestions() {
+        var questions = ragKnowledgeService.selectQuestionsForGeneration("给出一道题");
+        assertFalse(questions.isEmpty());
+        assertTrue(questions.stream().allMatch(q -> q.sourceFile().startsWith("java-")));
+    }
 }

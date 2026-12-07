@@ -35,9 +35,6 @@ jobs:
       - name: Run full test suite
         run: ./mvnw -B test
 
-      - name: Run Agent Harness evaluations
-        run: ./mvnw -B -Dtest=AgentEvaluationTest,AnswerQualityEvaluationTest test
-
       - name: Upload evaluation report
         if: always()
         uses: actions/upload-artifact@v4
@@ -45,3 +42,29 @@ jobs:
           name: agent-evaluation-report
           path: target/evaluation/*.json
           if-no-files-found: warn
+
+  frontend:
+    name: Native frontend smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test-only browser tools
+        run: npm install --prefix target/frontend-tools --no-save playwright@1.62.1
+      - name: Install Chromium
+        run: node target/frontend-tools/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Run browser contracts
+        env:
+          PREVIEW_BROWSER: bundled
+        run: |
+          export NODE_PATH="$GITHUB_WORKSPACE/target/frontend-tools/node_modules"
+          node test/frontend/review-smoke.cjs
+          node test/frontend/attachment-preview-smoke.cjs
+          node test/frontend/reliability-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-smoke
+          path: target/frontend-smoke/

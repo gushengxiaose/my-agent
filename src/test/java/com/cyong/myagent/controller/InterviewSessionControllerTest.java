@@ -56,15 +56,55 @@ class InterviewSessionControllerTest {
     }
 
     @Test
-    void shouldSubmitAnswerAndReturnEvaluation() throws Exception {
-        InterviewEvaluation evaluation = new InterviewEvaluation(
+    void shouldOmitFeedbackDuringMockInterview() throws Exception {
+        var evaluation = sampleEvaluation();
+        given(interviewSessionService.submitAnswer("session-1", "HashMap 使用数组存储。"))
+                .willReturn(new InterviewAnswerResult(
+                        sessionView("WAITING_FOR_ANSWER"), turnView(evaluation), evaluation,
+                        false, true, "run-1", null));
+
+        mockMvc.perform(post("/api/interview/sessions/session-1/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"answer\":\"HashMap 使用数组存储。\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.evaluation").doesNotExist())
+                .andExpect(jsonPath("$.turn").doesNotExist())
+                .andExpect(jsonPath("$.review").doesNotExist())
+                .andExpect(jsonPath("$.canContinue").value(true))
+                .andExpect(jsonPath("$.retryRequired").value(false));
+    }
+
+    @Test
+    void shouldSignalRetryWithoutReturningFallbackScoreInMockInterview() throws Exception {
+        var evaluation = sampleEvaluation().withSource(
+                com.cyong.myagent.interview.domain.EvaluationSource.FALLBACK, "模型不可用");
+        given(interviewSessionService.submitAnswer("session-1", "HashMap 使用数组存储。"))
+                .willReturn(new InterviewAnswerResult(sessionView("WAITING_FOR_ANSWER"),
+                        turnView(evaluation), evaluation, false, false, "run-1", null));
+
+        mockMvc.perform(post("/api/interview/sessions/session-1/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"answer\":\"HashMap 使用数组存储。\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.evaluation").doesNotExist())
+                .andExpect(jsonPath("$.canContinue").value(false))
+                .andExpect(jsonPath("$.retryRequired").value(true));
+    }
+
+    private InterviewEvaluation sampleEvaluation() {
+        return new InterviewEvaluation(
                 82, 85, 80, 75, 90,
                 List.of("数组"), List.of("红黑树"), List.of(),
                 List.of("补充红黑树转换条件。"), true,
                 "请继续说明树化条件。", List.of("java-basic-1"));
+    }
+
+    @Test
+    void shouldReturnEvaluationForDailyReview() throws Exception {
+        var evaluation = sampleEvaluation();
         given(interviewSessionService.submitAnswer("session-1", "HashMap 使用数组存储。"))
                 .willReturn(new InterviewAnswerResult(
-                        sessionView("FOLLOW_UP"), turnView(evaluation), evaluation,
+                        sessionView("FOLLOW_UP", "DAILY_REVIEW"), turnView(evaluation), evaluation,
                         false, true, "run-1", null));
 
         mockMvc.perform(post("/api/interview/sessions/session-1/answer")
@@ -95,13 +135,17 @@ class InterviewSessionControllerTest {
     }
 
     private InterviewSessionView sessionView(String status) {
+        return sessionView(status, "MOCK_INTERVIEW");
+    }
+
+    private InterviewSessionView sessionView(String status, String trainingMode) {
         return new InterviewSessionView(
                 "session-1", "Java 后端开发", "Java 并发", "中等", status,
                 1, 3, 0, 0,
                 new InterviewQuestionView("java-basic-1", "HashMap", "Java 集合", "中等",
                         "HashMap 的底层结构是什么？", null, false),
                 null, Instant.parse("2026-08-25T00:00:00Z"),
-                Instant.parse("2026-08-25T00:00:00Z"), null, "MOCK_INTERVIEW");
+                Instant.parse("2026-08-25T00:00:00Z"), null, trainingMode);
     }
 
     @Test

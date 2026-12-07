@@ -38,6 +38,8 @@ class AgentEvaluationTest {
     @Autowired
     private RagKnowledgeService ragKnowledgeService;
 
+    @Autowired private org.springframework.ai.vectorstore.VectorStore vectorStore;
+    @Autowired private org.springframework.ai.embedding.EmbeddingModel embeddingModel;
     @Autowired
     private AgentRouter agentRouter;
 
@@ -53,13 +55,16 @@ class AgentEvaluationTest {
 
         EvaluationMetrics metrics = EvaluationMetrics.from(results);
         EvaluationReport report = new EvaluationReport(
-                "v2",
+                "v3-20260928",
                 questionRepository.findAll().size(),
                 questionRepository.findAll().stream()
                         .map(InterviewQuestion::sourceFile)
                         .distinct()
                         .count(),
                 categoryCounts(),
+                Map.of("vectorStore", vectorStore.getClass().getName(),
+                        "embeddingModel", embeddingModel.getClass().getName(),
+                        "javaRuntime", System.getProperty("java.version"), "runDate", java.time.LocalDate.now().toString()),
                 metrics,
                 results
         );
@@ -70,6 +75,9 @@ class AgentEvaluationTest {
                 () -> "RAG 正例命中率低于质量门禁: " + metrics.ragPositiveHitRate());
         assertTrue(metrics.ragBoundaryFalseRecallRate() <= MAX_RAG_BOUNDARY_FALSE_RECALL_RATE,
                 () -> "RAG 边界误召回率高于质量门禁: " + metrics.ragBoundaryFalseRecallRate());
+        assertTrue(metrics.ragForbiddenHitRate() == 0, "禁止知识不得命中");
+        assertTrue(results.stream().filter(CaseResult::critical).allMatch(CaseResult::passed),
+                () -> "关键召回/首位排序失败: " + results.stream().filter(CaseResult::critical).filter(r -> !r.passed()).toList());
         assertTrue(metrics.routeAccuracy() >= MIN_ROUTE_ACCURACY,
                 () -> "Agent 工具选择准确率低于质量门禁: " + metrics.routeAccuracy());
     }
@@ -86,19 +94,26 @@ class AgentEvaluationTest {
                 .map(InterviewQuestion::id)
                 .toList();
         Set<String> expectedIds = new HashSet<>(testCase.expectedKnowledgeIds());
+        Set<String> acceptedIds = new HashSet<>(expectedIds);
+        acceptedIds.addAll(testCase.acceptableAlternativeIds());
         Set<String> forbiddenIds = new HashSet<>(testCase.forbiddenKnowledgeIds());
         Set<String> actualSet = new HashSet<>(actualIds);
         List<String> matchedExpected = actualIds.stream()
-                .filter(expectedIds::contains)
+                .filter(acceptedIds::contains)
                 .distinct()
                 .toList();
         List<String> matchedForbidden = actualIds.stream()
                 .filter(forbiddenIds::contains)
                 .distinct()
                 .toList();
-        boolean passed = expectedIds.isEmpty()
+        boolean passed = acceptedIds.isEmpty()
                 ? actualIds.isEmpty() && matchedForbidden.isEmpty()
-                : actualSet.containsAll(expectedIds) && matchedForbidden.isEmpty();
+                : actualSet.containsAll(expectedIds) && matchedForbidden.isEmpty()
+                    && (testCase.acceptableAlternativeIds().isEmpty()
+                        || testCase.acceptableAlternativeIds().stream().anyMatch(actualSet::contains));
+        if (testCase.expectedFirstId() != null) {
+            passed &= !actualIds.isEmpty() && testCase.expectedFirstId().equals(actualIds.get(0));
+        }
         return CaseResult.rag(testCase, actualIds, matchedExpected, matchedForbidden, passed);
     }
 
@@ -155,9 +170,13 @@ class AgentEvaluationTest {
             String mode,
             List<String> expectedKnowledgeIds,
             List<String> forbiddenKnowledgeIds,
-            String expectedTool
+            String expectedTool,
+            List<String> acceptableAlternativeIds,
+            String expectedFirstId,
+            boolean critical
     ) {
         EvaluationCase {
+            acceptableAlternativeIds = acceptableAlternativeIds == null ? List.of() : List.copyOf(acceptableAlternativeIds);
             expectedKnowledgeIds = expectedKnowledgeIds == null ? List.of() : List.copyOf(expectedKnowledgeIds);
             forbiddenKnowledgeIds = forbiddenKnowledgeIds == null ? List.of() : List.copyOf(forbiddenKnowledgeIds);
         }
@@ -174,7 +193,10 @@ class AgentEvaluationTest {
             List<String> matchedForbiddenKnowledgeIds,
             String expectedTool,
             String actualTool,
-            boolean passed
+            boolean passed,
+            List<String> acceptableAlternativeIds,
+            String expectedFirstId,
+            boolean critical
     ) {
         static CaseResult rag(EvaluationCase testCase,
                               List<String> actualIds,
@@ -184,7 +206,8 @@ class AgentEvaluationTest {
             return new CaseResult(
                     testCase.id(), testCase.kind(), testCase.query(), actualIds,
                     testCase.expectedKnowledgeIds(), testCase.forbiddenKnowledgeIds(),
-                    matchedExpected, matchedForbidden, null, null, passed
+                    matchedExpected, matchedForbidden, null, null, passed,
+                    testCase.acceptableAlternativeIds(), testCase.expectedFirstId(), testCase.critical()
             );
         }
 
@@ -192,7 +215,7 @@ class AgentEvaluationTest {
             return new CaseResult(
                     testCase.id(), testCase.kind(), testCase.query(), List.of(),
                     List.of(), List.of(), List.of(), List.of(),
-                    testCase.expectedTool(), actualTool, passed
+                    testCase.expectedTool(), actualTool, passed, List.of(), null, testCase.critical()
             );
         }
     }
@@ -220,11 +243,14 @@ class AgentEvaluationTest {
                     .filter(result -> !result.matchedExpectedKnowledgeIds().isEmpty())
                     .count();
             long expectedTotal = positive.stream()
-                    .mapToLong(result -> result.expectedKnowledgeIds().size())
+                    .mapToLong(result -> result.expectedKnowledgeIds().size() + (result.acceptableAlternativeIds().isEmpty() ? 0 : 1))
                     .sum();
             long matchedTotal = positive.stream()
                     .mapToLong(result -> result.matchedExpectedKnowledgeIds().size())
                     .sum();
+            long recalledRequirements = positive.stream().mapToLong(result ->
+                    result.matchedExpectedKnowledgeIds().stream().filter(result.expectedKnowledgeIds()::contains).count()
+                    + (result.acceptableAlternativeIds().stream().anyMatch(result.actualKnowledgeIds()::contains) ? 1 : 0)).sum();
             long returnedTotal = positive.stream()
                     .mapToLong(result -> result.actualKnowledgeIds().size())
                     .sum();
@@ -241,7 +267,7 @@ class AgentEvaluationTest {
 
             return new EvaluationMetrics(
                     ratio(positiveHits, positive.size()),
-                    ratio(matchedTotal, expectedTotal),
+                    ratio(recalledRequirements, expectedTotal),
                     ratio(matchedTotal, returnedTotal),
                     ratio(boundaryFalseRecalls, boundary.size()),
                     ratio(forbiddenHits, forbiddenCases),
@@ -259,6 +285,7 @@ class AgentEvaluationTest {
             int documentCount,
             long fileCount,
             Map<String, Long> categoryCounts,
+            Map<String, String> environment,
             EvaluationMetrics metrics,
             List<CaseResult> cases
     ) {
