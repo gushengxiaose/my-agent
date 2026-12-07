@@ -1,5 +1,7 @@
 # my-agent
 
+快速了解当前实现：[项目功能与实现总览](项目功能与实现总览.md) · [优化清单与验收记录](后续优化.md) · [测试命令](test/README.md)。
+
 ## 项目简介
 
 `my-agent` 是一个面向 Java 面试学习场景的桌面智能助手。应用以桌宠形式常驻桌面，点击桌宠可以打开聊天窗口，进行普通对话和 Java 高频面试题问答。
@@ -29,7 +31,7 @@
 ## 运行要求
 
 - JDK 21（项目源码按 Java 17 编译）
-- MySQL 5.7+，并确保服务已启动
+- MySQL 已启动，允许 Flyway 创建和迁移项目表（版本兼容需以实际环境验证）
 - Redis 6+，并确保服务已启动
 - Qdrant 已启动，并开放 gRPC `6334` 端口
 - 已配置可用的 DashScope API Key
@@ -51,7 +53,7 @@ CREATE DATABASE my_agent DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_c
 Copy-Item src/main/resources/application-qwen.example.yaml src/main/resources/application-qwen.yaml
 ```
 
-然后编辑 `application-qwen.yaml`，将 `REPLACE_WITH_...` 替换成真实配置。当前基础 `application.yaml` 只负责激活 `qwen` profile，所有运行参数统一由 `application-qwen.yaml` 提供。
+然后编辑 `application-qwen.yaml`，将 `REPLACE_WITH_...` 替换成真实配置。基础 `application.yaml` 激活 `qwen` profile，并提供回环监听、有界超时和调度等默认值；模型与存储连接参数由私有配置提供。
 
 如果希望把 JavaFX WebView 的缓存也放到指定位置，可以额外配置：
 
@@ -80,7 +82,7 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 .\mvnw.cmd spring-boot:run
 ```
 
-启动日志中出现 `RAG knowledge base synchronized`，并且 `documents` 等于当前题库题目总数，才表示本次同步完成。Qdrant 使用 gRPC 端口 `6334`，HTTP 管理接口通常是 `6333`；Docker Desktop 或 Qdrant 服务不可用时，应用会在创建 Qdrant 客户端阶段无法启动。
+启动先发布词法知识快照，再在有期限的任务中初始化和同步向量；日志 `Knowledge index synchronized` 表示同步完成。`GET /api/rag/status` 分别提供本地知识和向量就绪状态。Qdrant 不可用时进入词法降级并定时重试；MySQL/Flyway 仍是必要启动依赖。
 
 ## 启动桌面版
 
@@ -132,20 +134,21 @@ $env:MY_AGENT_DATA_DIR = "E:\my-agent-data"
 .\mvnw.cmd -Dtest=AnswerQualityEvaluationTest test
 ```
 
-机器可读报告会写入 `target/evaluation/agent-evaluation-report.json`，指标定义和维护规则见 `AI_EVALUATION.md`。当前 10 个文件、107 道题的离线基线为：
+机器可读报告会写入 `target/evaluation/agent-evaluation-report.json`，指标定义和维护规则见 `AI_EVALUATION.md`。2026-09-28 的 15 个文件、214 道题、49 条检索/路由样例的离线基线为：
 
 ```text
 positiveHitRate=1.000
 positiveRecallAt3=1.000
-positivePrecisionAt3=0.333
+positivePrecisionAt3=0.439
 boundaryFalseRecallRate=0.000
+forbiddenHitRate=0.000
 routeAccuracy=1.000
 ```
 
-正常使用时，每次 Agent 运行完成或用户提交反馈，系统会自动刷新
+正常使用时，Agent 运行完成或用户提交反馈会标记指标待更新，后台每 60 秒尝试合并刷新
 `target/evaluation/AI_EVALUATION_RUNTIME.md`。该文件是 `AI_EVALUATION.md` 的运行数据附录，包含累计运行数、样本数、题库有依据率、工具成功率、AI 兜底率、平均耗时和用户反馈有帮助率；它位于 `target/`，不会污染源码评测用例，也不会提交到 Git。
 
-题库未命中时由模型生成的知识会先保存为 `PENDING_REVIEW`，不会立即进入默认 RAG 检索。审核人员可以通过 Swagger 调用 `/api/knowledge/generated/pending` 查看候选知识，并调用对应的 `approve` 或 `reject` 接口；只有审核通过后才会写入 Qdrant。
+题库未命中时由模型生成的知识会先保存为 `PENDING_REVIEW`，不会立即进入默认 RAG 检索。审核人员可以通过 Swagger 调用 `/api/knowledge/generated/pending` 查看候选知识，并调用对应的 `approve` 或 `reject` 接口；审核通过后先记录 `RETRY_PENDING`，后台提交后发布，成功标为 `INDEXED`，失败保留状态自动重试。`GET /api/knowledge/generated/{id}` 可以查看审核和发布进度。
 
 ## Agent Harness 运行追踪
 
@@ -223,4 +226,4 @@ resources/static  Web 聊天界面和桌宠资源
 - 增加系统托盘和开机自启动配置。
 - 持续完善 MySQL 中的收藏、错题和复习记录表。
 - 增加流式回答、停止生成和重新生成。
-- 增加模拟面试与复习计划。
+- 已实现模拟面试与 SM-2 复习计划；继续完成真实依赖、模型和物理多屏验收。
