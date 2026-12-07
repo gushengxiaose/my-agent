@@ -4,7 +4,7 @@ services:
     image: mysql:8.4
     environment:
       MYSQL_ROOT_PASSWORD: it-only-password
-      MYSQL_DATABASE: my_agent_it
+      MYSQL_DATABASE: my_agent
     ports: ["127.0.0.1:13306:3306"]
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pit-only-password"]

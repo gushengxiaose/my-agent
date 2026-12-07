@@ -1,4 +1,4 @@
-ALTER DATABASE ${db_name}
+ALTER DATABASE my_agent
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
