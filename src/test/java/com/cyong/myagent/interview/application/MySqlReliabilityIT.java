@@ -10,6 +10,7 @@ import org.springframework.test.context.TestPropertySource;
         "spring.datasource.username=root", "spring.datasource.password=it-only-password",
         "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
         "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=true",
+        "spring.flyway.placeholders.db_name=my_agent_it",
         "spring.data.redis.port=16379"
 })
 class MySqlReliabilityIT extends ReliabilityPersistenceTest { }

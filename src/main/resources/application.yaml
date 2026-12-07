@@ -8,6 +8,9 @@ spring:
 
   jpa:
     open-in-view: false
+  flyway:
+    placeholders:
+      db_name: my_agent
   data:
     redis:
       connect-timeout: 2s
