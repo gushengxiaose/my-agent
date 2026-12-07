@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="my-agent">
     <title>my-agent</title>
-    <link rel="stylesheet" href="/styles.css?v=20260918-5">
+    <link rel="stylesheet" href="/styles.css?v=20260928-1">
 </head>
 <body>
 <div class="app-shell">
@@ -14,6 +14,7 @@
             <img src="/assets/pet.gif" alt="my-agent 桌宠" class="brand-pet">
             <div>
                 <strong>my-agent</strong>
+                <span>Java 练习台</span>
             </div>
             <button class="icon-button sidebar-close" id="sidebarClose" type="button" title="关闭历史记录" aria-label="关闭历史记录">×</button>
         </div>
@@ -30,8 +31,8 @@
         <nav class="history-list" id="historyList" aria-label="会话列表"></nav>
 
         <div class="sidebar-footer">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>知识库已连接</span>
+            <span class="status-dot" id="knowledgeStatusDot" aria-hidden="true"></span>
+            <span id="knowledgeStatus" role="status">正在检查知识库</span>
         </div>
     </aside>
 
@@ -56,7 +57,7 @@
             <section class="interview-workspace" id="interviewWorkspace" hidden aria-label="Java 正式面试">
                 <div class="interview-setup" id="interviewSetup">
                     <div class="interview-heading">
-                        <span class="eyebrow">TRAINING SESSION</span>
+                        <span class="eyebrow">训练设置</span>
                         <h1 id="trainingSetupTitle">开始一场 Java 面试</h1>
                         <p id="trainingSetupDescription">选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。</p>
                     </div>
@@ -70,7 +71,7 @@
                     </section>
                     <form class="interview-form" id="interviewForm">
                         <label>目标岗位<input id="interviewRole" value="Java 后端开发" maxlength="120" required></label>
-                        <label>面试方向<input id="interviewDirection" value="Java 基础与并发" maxlength="120" required></label>
+                        <label>面试方向<input id="interviewDirection" value="Java 基础与并发" placeholder="如 Java 并发、MySQL、Redis" maxlength="120" required></label>
                         <label>难度
                             <select id="interviewDifficulty">
                                 <option>简单</option>
@@ -79,13 +80,16 @@
                             </select>
                         </label>
                         <label>题目数量<input id="interviewTotalQuestions" type="number" min="1" max="20" value="5" required></label>
+                        <label class="interview-resume-context">简历项目与技术栈（选填）
+                            <textarea id="interviewResumeContext" rows="4" maxlength="4000" placeholder="例如：订单系统使用 RabbitMQ 做状态通知，负责消费重试和去重。换题时，当前 AI 模型会参考你填写的内容生成场景题。"></textarea>
+                        </label>
                         <button class="primary-button" type="submit">开始训练</button>
                     </form>
                 </div>
                 <div class="interview-active" id="interviewActive" hidden>
                     <div class="interview-toolbar">
                         <div>
-                            <span class="eyebrow">INTERVIEW TRAINING</span>
+                            <span class="eyebrow">面试训练</span>
                             <strong id="interviewProgress">第 0 / 0 题</strong>
                         </div>
                         <button class="text-button" id="finishInterviewButton" type="button">结束并生成报告</button>
@@ -113,14 +117,19 @@
                         <p class="follow-up-progress" id="followUpProgress"></p>
                         <p class="follow-up-hint" id="followUpHint"></p>
                         <p class="review-schedule-hint" id="reviewScheduleHint" role="status"></p>
-                        <button class="primary-button" id="nextInterviewButton" type="button">继续</button>
                     </article>
+                    <p id="interviewAnswerStatus" role="status" hidden></p>
+                    <button class="primary-button" id="nextInterviewButton" type="button" hidden>继续</button>
                     <article class="interview-report" id="interviewReport" hidden>
-                        <div class="interview-toolbar"><div><span class="eyebrow">SESSION REPORT</span><strong>本次面试总结</strong></div></div>
+                        <div class="interview-toolbar"><div><span class="eyebrow">本次报告</span><strong>本次面试总结</strong></div></div>
                         <div class="report-score"><span>总分</span><strong id="reportTotalScore">0</strong></div>
                         <div class="feedback-section"><h3>领域得分</h3><div id="reportDomainScores"></div></div>
                         <div class="feedback-section"><h3>主要薄弱知识点</h3><p id="reportWeakPoints"></p></div>
                         <div class="feedback-section"><h3>复习建议</h3><p id="reportAdvice"></p></div>
+                        <section class="feedback-section" id="reportTurnSection" hidden>
+                            <h3>逐题回顾</h3>
+                            <div id="reportTurns"></div>
+                        </section>
                     </article>
                 </div>
             </section>

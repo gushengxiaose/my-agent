@@ -21,7 +21,7 @@ const server = createServer(async (req, res) => {
 (async () => {
     await mkdir(output, { recursive: true });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch({ channel: process.env.PREVIEW_BROWSER || 'chrome', headless: true });
+    const browser = await chromium.launch({ channel: process.env.PREVIEW_BROWSER === 'bundled' ? undefined : (process.env.PREVIEW_BROWSER || 'chrome'), headless: true });
     try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
         const errors = [];
@@ -45,8 +45,16 @@ const server = createServer(async (req, res) => {
             if (path === '/api/conversations') return send([]);
             if (path === '/api/interview/reviews/due') return failDue
                 ? send({ message: '复习查询暂不可用' }, 503) : send(due);
+            if (path === '/api/interview/sessions') {
+                assert.equal(route.request().postDataJSON().resumeContext, 'RabbitMQ 消费去重');
+                current = 0;
+                session = { id: 'mock-1', status: 'WAITING_FOR_ANSWER', trainingMode: 'MOCK_INTERVIEW',
+                    totalQuestions: 2, answeredQuestions: 0, progressPercent: 0, currentQuestion: question(0) };
+                return send(session);
+            }
             if (path === '/api/interview/sessions/review') {
                 createBody = route.request().postDataJSON();
+                current = 0;
                 session = { id: 'review-1', status: 'WAITING_FOR_ANSWER', trainingMode: 'DAILY_REVIEW',
                     totalQuestions: 2, answeredQuestions: 0, progressPercent: 0, currentQuestion: question(0) };
                 return send(session);
@@ -56,14 +64,19 @@ const server = createServer(async (req, res) => {
                 session.answeredQuestions++;
                 session.progressPercent = session.answeredQuestions * 50;
                 session.status = completed ? 'COMPLETED' : 'WAITING_FOR_ANSWER';
-                return send({ session, evaluation, completed, review: { questionId: ids[current],
+                if (session.trainingMode === 'MOCK_INTERVIEW') {
+                    return send({ session, canContinue: !completed, completed, retryRequired: false });
+                }
+                return send({ session, evaluation, canContinue: !completed, completed, review: { questionId: ids[current],
                     intervalDays: 6, nextReviewAt: '2026-09-23T03:00:00Z' } });
             }
             if (path.endsWith('/next')) { session.currentQuestion = question(++current); return send(session); }
             if (path.endsWith('/report')) {
                 due = [];
                 return send({ totalScore: 85, domainScores: { Java: 85 }, weakKnowledgePoints: [],
-                    nextTrainingAdvice: '按下次复习时间继续训练' });
+                    nextTrainingAdvice: '按下次复习时间继续训练',
+                    turns: titles.map((questionText, index) => ({ questionText, sequenceNo: index + 1,
+                        status: 'EVALUATED', userAnswer: '我的回答', evaluation })) });
             }
             return send({ message: 'Unexpected API: ' + path }, 500);
         });
@@ -75,7 +88,24 @@ const server = createServer(async (req, res) => {
         await page.locator('#startInterviewButton').click();
         assert.ok(await page.locator('#interviewForm').isVisible());
         assert.ok(await page.locator('#reviewSetup').isHidden());
-        console.log('PASS formal interview remains available separately');
+        await page.locator('#interviewResumeContext').fill('RabbitMQ 消费去重');
+        await page.locator('#interviewForm button[type="submit"]').click();
+        await page.locator('#interviewAnswerInput').fill('第一题回答');
+        await page.locator('#submitInterviewAnswerButton').click();
+        await page.locator('#nextInterviewButton').waitFor({ state: 'visible' });
+        assert.ok(await page.locator('#interviewFeedback').isHidden());
+        assert.ok(await page.locator('#interviewReport').isHidden());
+        assert.ok(await page.locator('#interviewAnswerForm').isHidden());
+        assert.equal(await page.locator('#interviewAnswerStatus').textContent(), '回答已提交。');
+        await page.locator('#nextInterviewButton').click();
+        await page.locator('#interviewAnswerInput').fill('第二题回答');
+        await page.locator('#submitInterviewAnswerButton').click();
+        await page.locator('#interviewReport').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#reportTurns details').count(), 2);
+        await page.locator('#reportTurns summary').first().click();
+        assert.ok(await page.locator('#reportTurns details').first()
+            .getByText('标准参考回答', { exact: true }).isVisible());
+        console.log('PASS formal interview shows feedback only in the completed report');
 
         failDue = true;
         await page.locator('#openReviewButton').click();

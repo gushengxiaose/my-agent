@@ -76,6 +76,7 @@ const elements = {
     interviewForm: document.querySelector("#interviewForm"),
     interviewRole: document.querySelector("#interviewRole"),
     interviewDirection: document.querySelector("#interviewDirection"),
+    interviewResumeContext: document.querySelector("#interviewResumeContext"),
     interviewDifficulty: document.querySelector("#interviewDifficulty"),
     interviewTotalQuestions: document.querySelector("#interviewTotalQuestions"),
     interviewProgress: document.querySelector("#interviewProgress"),
@@ -136,6 +137,9 @@ let interviewOpen = false;
 let interviewSubmitting = false;
 let pendingAttachment = null;
 let reviewLoadVersion = 0;
+const messageViews = new WeakMap();
+let activeStreamRequest = null;
+window.addEventListener("beforeunload", () => { if (activeStreamRequest) activeStreamRequest.abort(); });
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -212,7 +216,7 @@ function openInterviewWorkspace(mode = "MOCK_INTERVIEW") {
     elements.trainingSetupTitle.textContent = mode === "DAILY_REVIEW" ? "今日复习" : "开始一场 Java 面试";
     elements.trainingSetupDescription.textContent = mode === "DAILY_REVIEW"
         ? "只安排已到期的题目，优先复习逾期较久的内容。先独立回答，再查看评价和下次复习时间。"
-        : "选择目标岗位和训练范围，系统会根据题库和你的历史掌握度安排题目。";
+        : "选择目标岗位和训练范围。面试结束后，可在报告中查看评分和逐题反馈。";
     clearInterviewEvaluation();
     elements.emptyState.classList.add("hidden");
     elements.messages.classList.remove("visible");
@@ -290,7 +294,8 @@ async function createInterview(event) {
                 targetRole: elements.interviewRole.value.trim(),
                 direction: elements.interviewDirection.value.trim(),
                 difficulty: elements.interviewDifficulty.value,
-                totalQuestions: Number(elements.interviewTotalQuestions.value)
+                totalQuestions: Number(elements.interviewTotalQuestions.value),
+                resumeContext: elements.interviewResumeContext.value.trim()
             })
         });
         renderInterviewWorkspace();
@@ -315,16 +320,30 @@ async function submitInterviewAnswer(event) {
             body: JSON.stringify({ answer })
         });
         interviewSession = result.session;
-        renderInterviewEvaluation(result.evaluation);
-        elements.reviewScheduleHint.textContent = result.review
-            ? `下次复习：${new Date(result.review.nextReviewAt).toLocaleString()} · 间隔 ${result.review.intervalDays} 天。追问和提前练习不会推进复习计划。`
-            : "追问用于补足本题知识点，本次不重复更新复习计划。";
+        const dailyReview = interviewSession.trainingMode === "DAILY_REVIEW";
+        const retryRequired = result.retryRequired ?? (result.evaluation?.source === "FALLBACK");
+        if (dailyReview && result.evaluation) {
+            renderInterviewEvaluation(result.evaluation);
+            elements.reviewScheduleHint.textContent = retryRequired
+                ? "模型评分暂不可用，当前为参考估分，未更新掌握度或复习计划。可修改答案后重新提交。"
+                : result.review
+                ? `下次复习：${new Date(result.review.nextReviewAt).toLocaleString()} · 间隔 ${result.review.intervalDays} 天。追问和提前练习不会推进复习计划。`
+                : "追问用于补足本题知识点，本次不重复更新复习计划。";
+        }
+        const answerStatus = document.querySelector("#interviewAnswerStatus");
+        answerStatus.hidden = dailyReview || result.completed;
+        answerStatus.textContent = retryRequired ? "暂时无法处理本次回答，请重新提交。" : "回答已提交。";
+        elements.nextInterviewButton.hidden = !result.canContinue || retryRequired;
+        elements.nextInterviewButton.textContent = dailyReview && interviewSession.status === "FOLLOW_UP"
+            ? "开始追问" : "继续下一题";
+        elements.interviewAnswerForm.hidden = !retryRequired;
+        renderInterviewWorkspace();
         if (result.completed) {
             await loadInterviewReport();
+            renderInterviewWorkspace();
         }
-        renderInterviewWorkspace();
     } catch (error) {
-        showToast(error.message || "提交回答失败");
+        showToast(error.message || (interviewSession?.status === "COMPLETED" ? "加载面试报告失败" : "提交回答失败"));
     } finally {
         interviewSubmitting = false;
         elements.submitInterviewAnswerButton.disabled = false;
@@ -334,13 +353,23 @@ async function submitInterviewAnswer(event) {
 async function nextInterviewQuestion() {
     if (!interviewSession || interviewSubmitting) return;
     interviewSubmitting = true;
+    const nextButton = elements.nextInterviewButton;
+    const buttonLabel = nextButton.textContent;
+    nextButton.disabled = true;
+    nextButton.textContent = "正在准备下一题…";
     try {
         interviewSession = await requestJson(`/api/interview/sessions/${interviewSession.id}/next`, { method: "POST" });
         clearInterviewEvaluation();
         renderInterviewWorkspace();
+        if (interviewSession.status === "COMPLETED") {
+            await loadInterviewReport();
+            renderInterviewWorkspace();
+        }
     } catch (error) {
         showToast(error.message || "获取下一题失败");
     } finally {
+        nextButton.disabled = false;
+        nextButton.textContent = buttonLabel;
         interviewSubmitting = false;
     }
 }
@@ -349,7 +378,12 @@ async function finishInterview() {
     if (!interviewSession || interviewSubmitting) return;
     interviewSubmitting = true;
     try {
-        interviewSession = await requestJson(`/api/interview/sessions/${interviewSession.id}/finish`, { method: "POST" });
+        if (interviewSession.status !== "COMPLETED") {
+            interviewSession = await requestJson(`/api/interview/sessions/${interviewSession.id}/finish`, { method: "POST" });
+            elements.nextInterviewButton.hidden = true;
+            document.querySelector("#interviewAnswerStatus").hidden = true;
+            renderInterviewWorkspace();
+        }
         await loadInterviewReport();
         renderInterviewWorkspace();
     } catch (error) {
@@ -377,8 +411,10 @@ function renderInterviewWorkspace() {
     elements.interviewQuestionMeta.textContent = `${question?.category ?? "Java"} · ${question?.difficulty ?? ""}${question?.followUp ? " · 针对性追问" : ""}`;
     elements.interviewQuestionTitle.textContent = question?.title ?? "面试已结束";
     elements.interviewQuestionText.textContent = question?.questionText ?? "请查看下方总结报告。";
-    elements.interviewAnswerForm.hidden = Boolean(interviewSession.status === "COMPLETED");
-    elements.finishInterviewButton.hidden = interviewSession.status === "COMPLETED";
+    const completed = interviewSession.status === "COMPLETED";
+    if (completed) elements.interviewAnswerForm.hidden = true;
+    elements.finishInterviewButton.hidden = completed && Boolean(interviewSession.report);
+    elements.finishInterviewButton.textContent = completed ? "查看报告" : "结束并生成报告";
     if (interviewSession.report) renderInterviewReport(interviewSession.report);
 }
 
@@ -410,7 +446,9 @@ function renderInterviewEvaluation(evaluation) {
             item.textContent = `${label} ${score}`;
             elements.interviewScoreGrid.append(item);
         });
-    elements.scoreReason.textContent = safeEvaluation.scoreReason || "暂无评分依据，请重新提交后查看详细评价。";
+    const scoreSource = { MODEL: "模型评分", RULE_BASED: "离线规则评分", FALLBACK: "降级估分（未计入学习记录）", LEGACY: "历史评分" };
+    elements.scoreReason.textContent = (scoreSource[safeEvaluation.source] || "历史评分") + " · "
+        + (safeEvaluation.scoreReason || "暂无评分依据，请重新提交后查看详细评价。");
     elements.coveredKnowledge.textContent = list(safeEvaluation.coveredKnowledgePoints).join("、") || "暂未覆盖明确知识点";
     elements.missingKnowledge.textContent = list(safeEvaluation.missingKnowledgePoints).join("、") || "没有明显缺失";
     renderList(elements.interviewShortcomings, safeEvaluation.shortcomings,
@@ -421,7 +459,10 @@ function renderInterviewEvaluation(evaluation) {
     const maxFollowUps = current?.maxFollowUps ?? 2;
     const usedFollowUps = current?.followUp ? (current.followUpCount ?? 0) : 0;
     const atFollowUpLimit = usedFollowUps >= maxFollowUps;
-    if (atFollowUpLimit) {
+    if (interviewSession.status === "COMPLETED") {
+        elements.followUpProgress.textContent = "";
+        elements.followUpHint.textContent = "本场训练已完成，可以查看报告。";
+    } else if (atFollowUpLimit) {
         elements.followUpProgress.textContent = "本题追问 " + usedFollowUps + " / " + maxFollowUps
             + "，已达到追问上限。";
         elements.followUpHint.textContent = "本题追问次数已达上限，将进入下一题。";
@@ -432,19 +473,23 @@ function renderInterviewEvaluation(evaluation) {
         elements.followUpHint.textContent = "建议追问：" + (safeEvaluation.recommendedFollowUpQuestion
             || "请进一步说明原理、边界条件和实际场景。");
     } else {
-        elements.followUpProgress.textContent = "本题追问 " + usedFollowUps + " / " + maxFollowUps + "。";
+        elements.followUpProgress.textContent = "";
         elements.followUpHint.textContent = "当前题目评价已完成，可以继续下一题。";
     }
-    elements.nextInterviewButton.hidden = interviewSession.status === "COMPLETED";
-    elements.nextInterviewButton.textContent = safeEvaluation.needsFollowUp && !atFollowUpLimit
-        ? "开始追问" : "继续下一题";
+    if (safeEvaluation.source === "FALLBACK") {
+        elements.followUpProgress.textContent = "评分服务暂不可用";
+        elements.followUpHint.textContent = "本次参考估分未计入学习记录，请重新提交当前答案。";
+    }
 }
 
 function clearInterviewEvaluation() {
     elements.reviewScheduleHint.textContent = "";
+    document.querySelector("#interviewAnswerStatus").hidden = true;
+    elements.nextInterviewButton.hidden = true;
     elements.interviewFeedback.hidden = true;
     elements.interviewReport.hidden = true;
     elements.interviewAnswerInput.value = "";
+    elements.interviewAnswerForm.hidden = false;
 }
 
 function renderInterviewReport(report) {
@@ -454,6 +499,39 @@ function renderInterviewReport(report) {
         .map(([domain, score]) => `${domain}: ${score}`).join("  ·  ") || "暂无领域数据";
     elements.reportWeakPoints.textContent = report.weakKnowledgePoints.join("、") || "暂无明显薄弱点";
     elements.reportAdvice.textContent = report.nextTrainingAdvice;
+    const turns = (report.turns ?? []).filter(turn => turn.status === "EVALUATED"
+        && turn.evaluation && turn.evaluation.source !== "FALLBACK");
+    document.querySelector("#reportTurnSection").hidden = turns.length === 0;
+    const turnList = document.querySelector("#reportTurns");
+    turnList.replaceChildren(...turns.map(turn => {
+        const evaluation = turn.evaluation;
+        const details = document.createElement("details");
+        details.className = "feedback-section";
+        const summary = document.createElement("summary");
+        summary.textContent = `第 ${turn.sequenceNo} 轮 · ${turn.questionText || turn.questionTitle} · ${evaluation.totalScore} 分`;
+        details.append(summary);
+        const fields = [
+            ["分项评分", `正确性 ${evaluation.correctness} · 完整性 ${evaluation.completeness} · 原理深度 ${evaluation.principleDepth} · 面试表达 ${evaluation.expression}`],
+            ["你的回答", turn.userAnswer],
+            ["评分依据", evaluation.scoreReason],
+            ["已覆盖知识点", evaluation.coveredKnowledgePoints?.join("、")],
+            ["缺失知识点", evaluation.missingKnowledgePoints?.join("、")],
+            ["具体不足", evaluation.shortcomings?.join("\n")],
+            ["误解", evaluation.misconceptions?.join("\n")],
+            ["改进建议", evaluation.suggestions?.join("\n")],
+            ["参考回答", evaluation.recommendedAnswer]
+        ];
+        for (const [label, value] of fields) {
+            if (!value) continue;
+            const heading = document.createElement("h4");
+            heading.textContent = label;
+            const content = document.createElement("p");
+            content.className = "reference-answer";
+            content.textContent = value;
+            details.append(heading, content);
+        }
+        return details;
+    }));
 }
 
 async function ensureConversation(firstMessage) {
@@ -715,12 +793,28 @@ function renderEmptyState() {
 function renderMessages() {
     const conversation = currentConversation();
     const messages = conversation?.messages ?? [];
-    elements.messages.replaceChildren();
     elements.emptyState.classList.toggle("hidden", messages.length > 0);
     elements.messages.classList.toggle("visible", messages.length > 0);
     renderEmptyState();
 
-    messages.forEach(message => elements.messages.append(createMessageElement(message)));
+    const nodes = messages.map(message => {
+        const signature = JSON.stringify(message);
+        let view = messageViews.get(message);
+        if (!view || view.signature !== signature) {
+            view = { node: createMessageElement(message), signature };
+            messageViews.set(message, view);
+        }
+        return view.node;
+    });
+    // Preserve untouched history nodes, selections and open <details> elements.
+    Array.from(elements.messages.children).forEach(node => {
+        if (nodes.indexOf(node) < 0) node.remove();
+    });
+    nodes.forEach((node, index) => {
+        if (elements.messages.children[index] !== node) {
+            elements.messages.insertBefore(node, elements.messages.children[index] || null);
+        }
+    });
     retainAttachmentUrls();
     requestAnimationFrame(scrollToBottom);
 }
@@ -750,7 +844,12 @@ function createMessageElement(message) {
         if (message.pending && !message.content) {
             answerContent.append(createTypingIndicator());
         } else {
-            answerContent.innerHTML = renderMarkdown(message.content || "");
+            if (message.streaming) {
+                answerContent.textContent = message.content || "";
+                answerContent.style.whiteSpace = "pre-wrap";
+            } else {
+                answerContent.innerHTML = renderMarkdown(message.content || "");
+            }
             if (message.streaming) {
                 const cursor = document.createElement("span");
                 cursor.className = "streaming-cursor";
@@ -977,6 +1076,7 @@ async function sendMessage(rawMessage) {
         if (pendingMessage) {
             pendingMessage.pending = false;
             pendingMessage.content = error.message || "请求失败，请检查后端服务。";
+            pendingMessage.streaming = false;
             pendingMessage.error = true;
         }
         showToast(error.message || "请求失败");
@@ -1020,7 +1120,25 @@ function streamSseRequest(url, requestBody, requestContentType, pendingMessage) 
         let consumedLength = 0;
         let donePayload = null;
         let streamError = null;
-        let typingChain = Promise.resolve();
+        let frame = null;
+        activeStreamRequest = xhr;
+        const refresh = () => {
+            if (frame !== null) return;
+            frame = window.requestAnimationFrame(() => {
+                frame = null;
+                const previous = messageViews.get(pendingMessage);
+                if (!previous || !elements.messages.contains(previous.node)) return;
+                const node = createMessageElement(pendingMessage);
+                previous.node.parentNode.replaceChild(node, previous.node);
+                messageViews.set(pendingMessage, { node, signature: JSON.stringify(pendingMessage) });
+                scrollToBottom();
+            });
+        };
+        const cleanup = () => {
+            if (frame !== null) window.cancelAnimationFrame(frame);
+            frame = null;
+            if (activeStreamRequest === xhr) activeStreamRequest = null;
+        };
 
         const consumeResponse = () => {
             const nextText = xhr.responseText.slice(consumedLength);
@@ -1067,11 +1185,12 @@ function streamSseRequest(url, requestBody, requestContentType, pendingMessage) 
 
             if (eventName === "phase") {
                 appendProgress(pendingMessage, payload.stage, payload.message);
-                render();
+                refresh();
             } else if (eventName === "answer") {
                 pendingMessage.pending = false;
                 pendingMessage.streaming = true;
-                typingChain = typingChain.then(() => typeAnswerText(pendingMessage, payload.content || ""));
+                pendingMessage.content += payload.content || "";
+                refresh();
             } else if (eventName === "done") {
                 donePayload = payload;
                 markProgressCompleted(pendingMessage);
@@ -1081,19 +1200,15 @@ function streamSseRequest(url, requestBody, requestContentType, pendingMessage) 
         };
 
         xhr.onprogress = consumeResponse;
-        xhr.onload = async () => {
+        xhr.onload = () => {
+            cleanup();
             if (xhr.status < 200 || xhr.status >= 300) {
                 reject(new Error(readXhrError(xhr)));
                 return;
             }
             consumeResponse();
             consumeSseBuffer(true);
-            try {
-                await typingChain;
-            } catch (error) {
-                reject(error);
-                return;
-            }
+            cleanup();
             if (streamError) {
                 reject(streamError);
                 return;
@@ -1104,12 +1219,15 @@ function streamSseRequest(url, requestBody, requestContentType, pendingMessage) 
             }
             pendingMessage.pending = false;
             pendingMessage.streaming = false;
-            render();
+            cleanup();
+            renderMessages();
             resolve(donePayload);
         };
-        xhr.onerror = () => reject(new Error("无法连接回答服务"));
-        xhr.onabort = () => reject(new Error("回答请求已取消"));
+        xhr.onerror = () => { cleanup(); reject(new Error("无法连接回答服务")); };
+        xhr.onabort = () => { cleanup(); reject(new Error("回答请求已取消")); };
+        xhr.ontimeout = () => { cleanup(); reject(new Error("回答服务超时，请稍后重试")); };
         xhr.open("POST", url, true);
+        xhr.timeout = 125000;
         if (requestContentType) {
             xhr.setRequestHeader("Content-Type", requestContentType);
         }
@@ -1129,24 +1247,6 @@ function appendProgress(message, stage, text) {
 function markProgressCompleted(message) {
     if (!Array.isArray(message.progress)) return;
     message.progress.forEach(item => item.status = "done");
-}
-
-function typeAnswerText(message, text) {
-    const characters = Array.from(String(text));
-    let index = 0;
-    return new Promise(resolve => {
-        const typeNext = () => {
-            if (index >= characters.length) {
-                resolve();
-                return;
-            }
-            message.content += characters.slice(index, index + 2).join("");
-            index += 2;
-            render();
-            window.setTimeout(typeNext, 18);
-        };
-        typeNext();
-    });
 }
 
 function readXhrError(xhr) {
@@ -1655,3 +1755,21 @@ setSidebarWidth(savedSidebarWidth ?? 292, false);
 
 render();
 initialize();
+
+
+// Health is explicit: lexical readiness and vector readiness are different states.
+async function loadKnowledgeStatus() {
+    const label = document.querySelector("#knowledgeStatus");
+    const dot = document.querySelector("#knowledgeStatusDot");
+    if (!label || !dot) return;
+    try {
+        const status = await requestJson("/api/rag/status");
+        label.textContent = status.lexicalReady
+            ? (status.vectorReady ? "知识库已连接" : "知识库可用 · 检索降级") : "知识库暂不可用";
+        dot.classList.toggle("degraded", !status.vectorReady);
+    } catch (error) {
+        label.textContent = "知识库状态暂不可用";
+        dot.classList.add("degraded");
+    }
+}
+loadKnowledgeStatus();

@@ -57,7 +57,8 @@ public class MyAgentDesktopApplication extends Application {
     private StackPane petRoot;
     private double petSize = DEFAULT_PET_SIZE;
     private boolean docked;
-    private DockEdge dockEdge;
+    private DesktopGeometry.Edge dockEdge;
+    private DesktopGeometry.Bounds dockScreen;
     private boolean docking;
     private boolean ballRetracted;
     private AnimationTimer dockAnimation;
@@ -99,6 +100,9 @@ public class MyAgentDesktopApplication extends Application {
         chatStage = createChatStage(resolveServerPort());
         petStage = primaryStage;
         configurePetStage();
+        Screen.getScreens().addListener((javafx.collections.ListChangeListener<Screen>) change -> {
+            if (docked) { stopDockAnimation(); positionDockedBall(ballRetracted); docking = false; }
+        });
     }
 
     private Stage createChatStage(int serverPort) {
@@ -343,25 +347,9 @@ public class MyAgentDesktopApplication extends Application {
             return;
         }
 
-        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
-        double left = Math.max(0, petStage.getX() - bounds.getMinX());
-        double right = Math.max(0, bounds.getMaxX() - (petStage.getX() + petStage.getWidth()));
-        double top = Math.max(0, petStage.getY() - bounds.getMinY());
-        double bottom = Math.max(0, bounds.getMaxY() - (petStage.getY() + petStage.getHeight()));
-        double nearest = Math.min(Math.min(left, right), Math.min(top, bottom));
-        if (nearest > EDGE_SNAP_DISTANCE) {
-            return;
-        }
-
-        if (nearest == left) {
-            dockEdge = DockEdge.LEFT;
-        } else if (nearest == right) {
-            dockEdge = DockEdge.RIGHT;
-        } else if (nearest == top) {
-            dockEdge = DockEdge.TOP;
-        } else {
-            dockEdge = DockEdge.BOTTOM;
-        }
+        dockScreen = DesktopGeometry.screenFor(petBounds(), screenBounds());
+        dockEdge = DesktopGeometry.snapEdge(petBounds(), dockScreen, EDGE_SNAP_DISTANCE);
+        if (dockEdge == null) return;
 
         docked = true;
         ballRetracted = false;
@@ -379,28 +367,32 @@ public class MyAgentDesktopApplication extends Application {
         petStage.setY(dockTargetY(retracted));
     }
 
+    private DesktopGeometry.Bounds petBounds() {
+        return new DesktopGeometry.Bounds(petStage.getX(), petStage.getY(),
+                petStage.getWidth(), petStage.getHeight());
+    }
+
+    private java.util.List<DesktopGeometry.Bounds> screenBounds() {
+        return Screen.getScreens().stream().map(screen -> {
+            var bounds = screen.getVisualBounds();
+            return new DesktopGeometry.Bounds(bounds.getMinX(), bounds.getMinY(), bounds.getWidth(), bounds.getHeight());
+        }).toList();
+    }
+
+    private DesktopGeometry.Bounds dockBounds() {
+        var screens = screenBounds();
+        if (dockScreen == null || !screens.contains(dockScreen)) {
+            dockScreen = DesktopGeometry.screenFor(petBounds(), screens);
+        }
+        return dockScreen;
+    }
+
     private double dockTargetX(boolean retracted) {
-        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
-        double currentX = petStage.getX();
-        return switch (dockEdge) {
-            case LEFT -> retracted ? bounds.getMinX() - DOCKED_PET_SIZE / 2 : bounds.getMinX();
-            case RIGHT -> retracted
-                    ? bounds.getMaxX() - DOCKED_PET_SIZE / 2
-                    : bounds.getMaxX() - DOCKED_PET_SIZE;
-            default -> clamp(currentX, bounds.getMinX(), bounds.getMaxX() - DOCKED_PET_SIZE);
-        };
+        return DesktopGeometry.dock(petBounds(), dockBounds(), dockEdge, DOCKED_PET_SIZE, retracted).x();
     }
 
     private double dockTargetY(boolean retracted) {
-        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
-        double currentY = petStage.getY();
-        return switch (dockEdge) {
-            case TOP -> retracted ? bounds.getMinY() - DOCKED_PET_SIZE / 2 : bounds.getMinY();
-            case BOTTOM -> retracted
-                    ? bounds.getMaxY() - DOCKED_PET_SIZE / 2
-                    : bounds.getMaxY() - DOCKED_PET_SIZE;
-            default -> clamp(currentY, bounds.getMinY(), bounds.getMaxY() - DOCKED_PET_SIZE);
-        };
+        return DesktopGeometry.dock(petBounds(), dockBounds(), dockEdge, DOCKED_PET_SIZE, retracted).y();
     }
 
     private void animateDockPosition(boolean retracted) {
@@ -478,37 +470,14 @@ public class MyAgentDesktopApplication extends Application {
             return;
         }
         stopDockAnimation();
-        Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
-        DockEdge edge = dockEdge;
+        var position = DesktopGeometry.restore(petBounds(), dockBounds(), dockEdge, petSize, DOCK_RESTORE_MARGIN);
         docked = false;
         docking = false;
         ballRetracted = false;
         applyPetVisual(false);
-        switch (edge) {
-            case LEFT -> {
-                petStage.setX(bounds.getMinX() + DOCK_RESTORE_MARGIN);
-                petStage.setY(clamp(petStage.getY(), bounds.getMinY() + 8, bounds.getMaxY() - petSize - 8));
-            }
-            case RIGHT -> {
-                petStage.setX(bounds.getMaxX() - petSize - DOCK_RESTORE_MARGIN);
-                petStage.setY(clamp(petStage.getY(), bounds.getMinY() + 8, bounds.getMaxY() - petSize - 8));
-            }
-            case TOP -> {
-                petStage.setX(clamp(petStage.getX(), bounds.getMinX() + 8, bounds.getMaxX() - petSize - 8));
-                petStage.setY(bounds.getMinY() + DOCK_RESTORE_MARGIN);
-            }
-            case BOTTOM -> {
-                petStage.setX(clamp(petStage.getX(), bounds.getMinX() + 8, bounds.getMaxX() - petSize - 8));
-                petStage.setY(bounds.getMaxY() - petSize - DOCK_RESTORE_MARGIN);
-            }
-        }
+        petStage.setX(position.x());
+        petStage.setY(position.y());
     }
-
-    private double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private enum DockEdge { LEFT, RIGHT, TOP, BOTTOM }
 
     private File resolveWebViewDataDirectory() {
         String configuredDirectory = System.getenv("MY_AGENT_DATA_DIR");
