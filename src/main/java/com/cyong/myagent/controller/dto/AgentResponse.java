@@ -1,7 +1,7 @@
 package com.cyong.myagent.controller.dto;
 
 import com.cyong.myagent.application.AgentIntent;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.List;

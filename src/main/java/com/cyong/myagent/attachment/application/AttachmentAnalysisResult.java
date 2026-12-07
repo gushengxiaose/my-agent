@@ -1,7 +1,7 @@
 package com.cyong.myagent.attachment.application;
 
 import com.cyong.myagent.attachment.domain.AttachmentType;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 
 import java.util.List;
 

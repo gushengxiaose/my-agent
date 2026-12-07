@@ -1,10 +1,10 @@
 package com.cyong.myagent.attachment.application;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Service;
 
 @Service
-@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "none", matchIfMissing = true)
+@ConditionalOnExpression("'${spring.ai.model.chat:none}' == 'none' or '${spring.ai.model.chat:none}' == 'ollama'")
 public class HeuristicAttachmentAiClient implements AttachmentAiClient {
 
     @Override

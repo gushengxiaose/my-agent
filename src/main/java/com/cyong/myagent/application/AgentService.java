@@ -14,6 +14,7 @@ public class AgentService {
     }
 
     public AgentReply chat(String message) {
+        InputLimits.text(message, "message", 2000);
         AgentRoute route = agentRouter.route(message);
         if (!route.handled()) {
             return new AgentReply(route.intent(),

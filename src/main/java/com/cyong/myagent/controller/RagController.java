@@ -20,9 +20,17 @@ public class RagController {
         this.ragKnowledgeService = ragKnowledgeService;
     }
 
+    @GetMapping("/status")
+    @Operation(summary = "查看本地知识与向量索引状态")
+    public KnowledgeStatus status() {
+        int count = ragKnowledgeService.knowledgeCount();
+        return new KnowledgeStatus(count, count > 0, ragKnowledgeService.isVectorReady());
+    }
+    public record KnowledgeStatus(int knowledgeCount, boolean lexicalReady, boolean vectorReady) { }
+
     @GetMapping("/retrieve")
     @Operation(summary = "测试 RAG 召回", description = "输入问题，查看召回结果")
-    public List<Document> retrieve(@RequestParam String query) {
+    public List<Document> retrieve(@RequestParam @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 2000) String query) {
         return ragKnowledgeService.retrieve(query);
     }
 }

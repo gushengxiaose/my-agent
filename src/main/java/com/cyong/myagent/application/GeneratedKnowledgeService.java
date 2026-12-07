@@ -18,14 +18,11 @@ public class GeneratedKnowledgeService {
 
     private final GeneratedKnowledgeJpaRepository repository;
     private final GeneratedKnowledgeClassifier classifier;
-    private final RagKnowledgeService ragKnowledgeService;
 
     public GeneratedKnowledgeService(GeneratedKnowledgeJpaRepository repository,
-                                    GeneratedKnowledgeClassifier classifier,
-                                    RagKnowledgeService ragKnowledgeService) {
+                                    GeneratedKnowledgeClassifier classifier) {
         this.repository = repository;
         this.classifier = classifier;
-        this.ragKnowledgeService = ragKnowledgeService;
     }
 
     @Transactional
@@ -48,7 +45,7 @@ public class GeneratedKnowledgeService {
                 knowledgeId,
                 1,
                 "ai-generated",
-                normalizedQuestion,
+                truncate(normalizedQuestion, 500),
                 category,
                 "AI生成",
                 List.of("AI生成"),
@@ -107,12 +104,15 @@ public class GeneratedKnowledgeService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public GeneratedKnowledgeReview findById(String id) { return findEntity(id).toReview(); }
+
     @Transactional
     public GeneratedKnowledgeReview approve(String id, String reviewer) {
         GeneratedKnowledgeEntity entity = findEntity(id);
         entity.approve(normalizeReviewer(reviewer), Instant.now());
         GeneratedKnowledgeEntity saved = repository.save(entity);
-        ragKnowledgeService.indexQuestion(saved.toDomain());
+        // The publisher only sees this durable queue entry after this transaction commits.
         return saved.toReview();
     }
 
@@ -135,6 +135,7 @@ public class GeneratedKnowledgeService {
         if (reviewer == null || reviewer.isBlank()) {
             throw new InvalidReviewerException();
         }
+        if (reviewer.trim().length() > 120) throw new IllegalArgumentException("审核人不能超过120字符");
         return reviewer.trim();
     }
 

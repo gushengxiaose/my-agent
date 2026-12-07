@@ -8,12 +8,12 @@ import com.cyong.myagent.application.AgentRunContextHolder;
 import com.cyong.myagent.application.AgentRunService;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "dashscope")
+@ConditionalOnExpression("'${spring.ai.model.chat:none}' == 'dashscope' or '${spring.ai.model.chat:none}' == 'ollama'")
 public class SpringAiToolConfig {
 
     @Bean

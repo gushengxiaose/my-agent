@@ -1,7 +1,5 @@
 package com.cyong.myagent.domain;
 
-import com.cyong.myagent.application.QuestionReference;
-
 import java.time.Instant;
 import java.util.List;
 
@@ -16,6 +14,7 @@ public record ConversationMessage(
         String runId
 ) {
     public ConversationMessage {
+        createdAt = createdAt == null ? null : createdAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         references = references == null ? List.of() : List.copyOf(references);
     }
 

@@ -21,11 +21,13 @@ import java.util.stream.Stream;
 @Repository
 public class MarkdownQuestionRepository implements QuestionRepository {
     private final List<InterviewQuestion> questions;
+    private final java.util.Map<String, InterviewQuestion> questionsById;
     private final GeneratedKnowledgeJpaRepository generatedKnowledgeRepository;
 
     public MarkdownQuestionRepository(GeneratedKnowledgeJpaRepository generatedKnowledgeRepository) {
         this.generatedKnowledgeRepository = generatedKnowledgeRepository;
         this.questions = loadQuestions();
+        this.questionsById = questions.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(InterviewQuestion::id, q -> q));
     }
     @Override
     public List<InterviewQuestion> findAll() {
@@ -35,6 +37,16 @@ public class MarkdownQuestionRepository implements QuestionRepository {
                                 .map(GeneratedKnowledgeEntity::toDomain)
                 )
                 .toList();
+    }
+
+    @Override
+    public java.util.Optional<InterviewQuestion> findById(String id) {
+        if (id == null || id.isBlank()) return java.util.Optional.empty();
+        var local = questionsById.get(id);
+        if (local != null) return java.util.Optional.of(local);
+        return generatedKnowledgeRepository.findById(id)
+                .filter(entity -> entity.getStatus() == KnowledgeReviewStatus.APPROVED)
+                .map(GeneratedKnowledgeEntity::toDomain);
     }
 
     private List<InterviewQuestion> loadQuestions() {
@@ -52,7 +64,10 @@ public class MarkdownQuestionRepository implements QuestionRepository {
                 if (sourceFile == null) {
                     throw new IllegalStateException("无法识别题库文件名：" + resource);
                 }
-                String markdown = new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                String markdown;
+                try (var input = resource.getInputStream()) {
+                    markdown = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+                }
                 List<InterviewQuestion> fileQuestions = MarkdownQuestionParser.parse(sourceFile, markdown);
                 for (InterviewQuestion question : fileQuestions) {
                     if (!knowledgeIds.add(question.id())) {

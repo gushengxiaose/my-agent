@@ -72,7 +72,8 @@ public class InterviewReportService {
                 .map(turn -> InterviewTurnView.from(turn, jsonCodec))
                 .toList();
         List<InterviewTurnView> evaluated = turns.stream()
-                .filter(turn -> turn.evaluation() != null)
+                .filter(turn -> "EVALUATED".equals(turn.status()) && turn.evaluation() != null
+                        && turn.evaluation().updatesLearningState())
                 .toList();
         BigDecimal totalScore = average(evaluated.stream()
                 .map(turn -> turn.evaluation().totalScore()).toList());

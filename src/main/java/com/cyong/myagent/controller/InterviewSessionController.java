@@ -2,10 +2,12 @@ package com.cyong.myagent.controller;
 
 import com.cyong.myagent.controller.dto.CreateInterviewSessionRequest;
 import com.cyong.myagent.controller.dto.SubmitInterviewAnswerRequest;
-import com.cyong.myagent.interview.application.InterviewAnswerResult;
 import com.cyong.myagent.interview.application.InterviewReport;
 import com.cyong.myagent.interview.application.InterviewSessionService;
 import com.cyong.myagent.interview.application.InterviewSessionView;
+import com.cyong.myagent.interview.application.InterviewTurnView;
+import com.cyong.myagent.interview.application.QuestionReviewSnapshot;
+import com.cyong.myagent.interview.domain.InterviewEvaluation;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,13 +36,19 @@ public class InterviewSessionController {
 
     @GetMapping
     @Operation(summary = "查询面试历史")
-    public List<InterviewSessionView> findAll() {
-        return interviewSessionService.findAll();
+    public List<InterviewSessionView> findAll(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size) {
+        return interviewSessionService.findAll(page, size);
     }
 
     @PostMapping
     @Operation(summary = "创建正式面试", description = "选择目标岗位、方向、难度和题目数量后立即返回第一道题")
     public InterviewSessionView create(@Valid @RequestBody CreateInterviewSessionRequest request) {
+        if (request.resumeContext() != null && !request.resumeContext().isBlank()) {
+            return interviewSessionService.create(request.targetRole(), request.direction(),
+                    request.difficulty(), request.totalQuestions(), request.resumeContext());
+        }
         return interviewSessionService.create(request.targetRole(), request.direction(),
                 request.difficulty(), request.totalQuestions());
     }
@@ -61,10 +69,19 @@ public class InterviewSessionController {
 
     @PostMapping("/{sessionId}/answer")
     @Operation(summary = "提交当前题目回答")
-    public InterviewAnswerResult answer(@PathVariable String sessionId,
+    public AnswerResponse answer(@PathVariable String sessionId,
                                         @Valid @RequestBody SubmitInterviewAnswerRequest request) {
-        return interviewSessionService.submitAnswer(sessionId, request.answer());
+        var result = interviewSessionService.submitAnswer(sessionId, request.answer());
+        boolean showFeedback = "DAILY_REVIEW".equals(result.session().trainingMode());
+        return new AnswerResponse(result.session(), showFeedback ? result.turn() : null,
+                showFeedback ? result.evaluation() : null, result.completed(), result.canContinue(),
+                result.runId(), showFeedback ? result.review() : null,
+                !result.evaluation().updatesLearningState());
     }
+
+    public record AnswerResponse(InterviewSessionView session, InterviewTurnView turn,
+                                 InterviewEvaluation evaluation, boolean completed, boolean canContinue,
+                                 String runId, QuestionReviewSnapshot review, boolean retryRequired) { }
 
     @PostMapping("/{sessionId}/next")
     @Operation(summary = "继续下一题或开始追问")

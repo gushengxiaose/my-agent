@@ -21,9 +21,13 @@ public record InterviewEvaluation(
         String recommendedAnswer,
         boolean needsFollowUp,
         String recommendedFollowUpQuestion,
-        List<String> references
+        List<String> references,
+        EvaluationSource source,
+        String fallbackReason
 ) {
     public InterviewEvaluation {
+        source = source == null ? EvaluationSource.LEGACY : source;
+        fallbackReason = normalizeText(fallbackReason);
         totalScore = score(totalScore);
         correctness = score(correctness);
         completeness = score(completeness);
@@ -41,6 +45,27 @@ public record InterviewEvaluation(
                 ? ""
                 : recommendedFollowUpQuestion.trim();
     }
+
+    public InterviewEvaluation(int totalScore, int correctness, int completeness,
+                               int principleDepth, int expression,
+                               List<String> coveredKnowledgePoints, List<String> missingKnowledgePoints,
+                               List<String> misconceptions, List<String> suggestions, String scoreReason,
+                               List<String> shortcomings, String recommendedAnswer, boolean needsFollowUp,
+                               String recommendedFollowUpQuestion, List<String> references) {
+        this(totalScore, correctness, completeness, principleDepth, expression,
+                coveredKnowledgePoints, missingKnowledgePoints, misconceptions, suggestions, scoreReason,
+                shortcomings, recommendedAnswer, needsFollowUp, recommendedFollowUpQuestion, references,
+                EvaluationSource.MODEL, "");
+    }
+
+    public InterviewEvaluation withSource(EvaluationSource source, String reason) {
+        return new InterviewEvaluation(totalScore, correctness, completeness, principleDepth, expression,
+                coveredKnowledgePoints, missingKnowledgePoints, misconceptions, suggestions, scoreReason,
+                shortcomings, recommendedAnswer, needsFollowUp, recommendedFollowUpQuestion, references,
+                source, reason);
+    }
+
+    public boolean updatesLearningState() { return source != EvaluationSource.FALLBACK; }
 
     /**
      * Keeps callers that only provide the original evaluation fields source-compatible.
@@ -70,11 +95,12 @@ public record InterviewEvaluation(
         return new InterviewEvaluation(totalScore, correctness, completeness, principleDepth,
                 expression, coveredKnowledgePoints, missingKnowledgePoints, misconceptions,
                 suggestions, scoreReason + suffix, shortcomings, recommendedAnswer,
-                false, "", references);
+                false, "", references, source, fallbackReason);
     }
 
     private static int score(int value) {
-        return Math.max(0, Math.min(100, value));
+        if (value < 0 || value > 100) throw new IllegalArgumentException("评分必须在 0 到 100 之间");
+        return value;
     }
 
     private static String normalizeText(String value) {

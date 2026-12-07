@@ -60,6 +60,19 @@ public class GeneratedKnowledgeEntity {
     @Column(name = "reviewed_at")
     private Instant reviewedAt;
 
+    @jakarta.persistence.Version
+    private Long version;
+
+    @Column(name = "publication_state", nullable = false, length = 24)
+    private String publicationState = "NOT_APPROVED";
+    @Column(name = "publication_error", length = 64)
+    private String publicationError;
+
+    public String getId() { return id; }
+    public String getPublicationState() { return publicationState; }
+    public void publicationSucceeded() { publicationState = "INDEXED"; publicationError = null; }
+    public void publicationFailed(String reason) { publicationState = "RETRY_PENDING"; publicationError = reason; }
+
     protected GeneratedKnowledgeEntity() {
     }
 
@@ -80,6 +93,7 @@ public class GeneratedKnowledgeEntity {
     public void approve(String reviewer, Instant reviewedAt) {
         ensurePending();
         this.status = KnowledgeReviewStatus.APPROVED;
+        this.publicationState = "RETRY_PENDING";
         this.reviewedBy = reviewer;
         this.reviewedAt = reviewedAt;
     }
@@ -129,7 +143,7 @@ public class GeneratedKnowledgeEntity {
                 status,
                 createdAt,
                 reviewedBy,
-                reviewedAt
+                reviewedAt, publicationState, publicationError
         );
     }
 

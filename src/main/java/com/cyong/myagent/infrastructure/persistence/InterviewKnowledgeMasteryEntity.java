@@ -19,7 +19,8 @@ import java.util.List;
 import java.util.Set;
 
 @Entity
-@Table(name = "interview_knowledge_mastery")
+@Table(name = "interview_knowledge_mastery", uniqueConstraints =
+        @jakarta.persistence.UniqueConstraint(columnNames = {"knowledge_id", "knowledge_point"}))
 public class InterviewKnowledgeMasteryEntity {
 
     @Id
@@ -47,24 +48,37 @@ public class InterviewKnowledgeMasteryEntity {
     @Column(name = "mastery_level", nullable = false, length = 32)
     private String masteryLevel;
 
+    @jakarta.persistence.Version
+    private Long version;
+
     protected InterviewKnowledgeMasteryEntity() {
     }
 
     public InterviewKnowledgeMasteryEntity(String knowledgeId, String knowledgePoint,
                                            ObjectMapper objectMapper, InterviewEvaluation evaluation,
                                            Instant answeredAt) {
+        this(knowledgeId, knowledgePoint, objectMapper, evaluation, answeredAt, evaluation.totalScore());
+    }
+
+    public InterviewKnowledgeMasteryEntity(String knowledgeId, String knowledgePoint,
+                                           ObjectMapper objectMapper, InterviewEvaluation evaluation,
+                                           Instant answeredAt, int pointScore) {
         this.knowledgeId = knowledgeId;
         this.knowledgePoint = knowledgePoint;
         this.attemptCount = 0;
         this.averageScore = BigDecimal.ZERO;
         this.masteryLevel = "WEAK";
-        record(evaluation, objectMapper, answeredAt);
+        record(evaluation, objectMapper, answeredAt, pointScore);
     }
 
     public void record(InterviewEvaluation evaluation, ObjectMapper objectMapper, Instant answeredAt) {
+        record(evaluation, objectMapper, answeredAt, evaluation.totalScore());
+    }
+
+    public void record(InterviewEvaluation evaluation, ObjectMapper objectMapper, Instant answeredAt, int pointScore) {
         BigDecimal oldTotal = averageScore.multiply(BigDecimal.valueOf(attemptCount));
         attemptCount++;
-        averageScore = oldTotal.add(BigDecimal.valueOf(evaluation.totalScore()))
+        averageScore = oldTotal.add(BigDecimal.valueOf(pointScore))
                 .divide(BigDecimal.valueOf(attemptCount), 2, RoundingMode.HALF_UP);
         lastAnsweredAt = answeredAt;
         this.masteryLevel = averageScore.compareTo(BigDecimal.valueOf(80)) >= 0

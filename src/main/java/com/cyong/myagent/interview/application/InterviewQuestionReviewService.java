@@ -47,6 +47,7 @@ public class InterviewQuestionReviewService {
         if (question == null || evaluation == null || reviewedAt == null) {
             throw new IllegalArgumentException("题目、评价和复习时间不能为空");
         }
+        if (!evaluation.updatesLearningState()) return null;
         reviewedAt = reviewedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         InterviewQuestionReviewStateEntity state = repository.findById(question.id())
                 .orElseGet(() -> new InterviewQuestionReviewStateEntity(question.id()));

@@ -1,7 +1,7 @@
 package com.cyong.myagent.controller.dto;
 
 import com.cyong.myagent.application.ConversationReply;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 
 import java.util.List;
 

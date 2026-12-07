@@ -7,6 +7,8 @@ import java.util.Optional;
 
 public interface InterviewKnowledgeMasteryJpaRepository extends JpaRepository<InterviewKnowledgeMasteryEntity, Long> {
 
+    List<InterviewKnowledgeMasteryEntity> findAllByKnowledgeId(String knowledgeId);
+
     Optional<InterviewKnowledgeMasteryEntity> findByKnowledgeIdAndKnowledgePoint(String knowledgeId,
                                                                                     String knowledgePoint);
 

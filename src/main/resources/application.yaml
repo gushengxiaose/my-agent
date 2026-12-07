@@ -5,3 +5,25 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
+
+  jpa:
+    open-in-view: false
+  data:
+    redis:
+      connect-timeout: 2s
+      timeout: 2s
+  ai:
+    retry:
+      max-attempts: 2
+  task:
+    scheduling:
+      pool:
+        size: 2
+server:
+  address: ${MY_AGENT_BIND_ADDRESS:127.0.0.1}
+  shutdown: graceful
+my-agent:
+  timeouts:
+    model: 45s
+    vector: 15s
+    stream: 120s

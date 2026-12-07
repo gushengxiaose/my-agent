@@ -13,6 +13,7 @@ import com.cyong.myagent.interview.domain.InterviewEvaluation;
 import com.cyong.myagent.interview.domain.InterviewSessionStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +43,11 @@ public class InterviewSessionService {
     private final AgentRunService agentRunService;
     private final AgentRunContextHolder contextHolder;
     private final Clock clock;
+    @Autowired private com.cyong.myagent.application.TransactionBoundary transactions;
+    @Autowired private ObjectProvider<ResumeScenarioQuestionGenerator> scenarioGenerators;
+    private <T> T inTransaction(Supplier<T> action) {
+        return transactions == null ? action.get() : transactions.required(action);
+    }
 
     @Autowired
     public InterviewSessionService(InterviewSessionJpaRepository sessionRepository,
@@ -86,44 +92,68 @@ public class InterviewSessionService {
         this.clock = clock;
     }
 
-    @Transactional
     public InterviewSessionView create(String targetRole, String direction,
                                        String difficulty, int totalQuestions) {
-        validateText(targetRole, "targetRole");
-        validateText(direction, "direction");
-        validateText(difficulty, "difficulty");
+        return create(targetRole, direction, difficulty, totalQuestions, null);
+    }
+
+    public InterviewSessionView create(String targetRole, String direction,
+                                       String difficulty, int totalQuestions, String resumeContext) {
+        com.cyong.myagent.application.InputLimits.text(targetRole, "targetRole", 120);
+        com.cyong.myagent.application.InputLimits.text(direction, "direction", 120);
+        if (!List.of("简单", "中等", "困难").contains(difficulty)) throw new IllegalArgumentException("难度取值无效");
         if (totalQuestions < 1 || totalQuestions > 20) {
             throw new IllegalArgumentException("totalQuestions 必须在 1 到 20 之间");
         }
-
-        Instant now = clock.instant();
-        InterviewSessionEntity session = sessionRepository.save(new InterviewSessionEntity(
-                UUID.randomUUID().toString(), targetRole.trim(), direction.trim(), difficulty.trim(),
-                totalQuestions, now));
+        var session = new InterviewSessionEntity(UUID.randomUUID().toString(), targetRole.trim(),
+                direction.trim(), difficulty.trim(), totalQuestions, clock.instant());
+        if (resumeContext != null && !resumeContext.isBlank()) {
+            com.cyong.myagent.application.InputLimits.text(resumeContext, "resumeContext", 4000);
+            session.setResumeContext(resumeContext.strip());
+        }
         AgentRunContext run = startRun("开始面试: " + targetRole + ", " + direction);
         try {
-            InterviewQuestionSelector.SelectionCriteria criteria = criteria(session, Set.of(), List.of());
-            List<InterviewQuestion> ragCandidates = executeStep(run, "rag", "rag_retrieval",
+            var criteria = criteria(session, Set.of(), List.of());
+            var candidates = executeStep(run, "rag", "rag_retrieval",
                     () -> questionSelector.retrieveCandidates(criteria));
-            InterviewQuestion question = executeStep(run, "selection", "question_selection",
-                    () -> questionSelector.select(criteria, ragCandidates));
-            session.selectQuestion(question, 1, clock.instant());
-            sessionRepository.save(session);
-            turnRepository.save(new InterviewTurnEntity(session.getId(), 1, question,
-                    question.title(), false, clock.instant()));
+            var question = executeStep(run, "selection", "question_selection",
+                    () -> questionSelector.select(criteria, candidates));
+            var view = inTransaction(() -> {
+                session.selectQuestion(question, 1, clock.instant());
+                sessionRepository.save(session);
+                var turn = turnRepository.save(new InterviewTurnEntity(session.getId(), 1, question,
+                        question.title(), false, clock.instant()));
+                return toView(session, List.of(turn));
+            });
             succeed(run);
-            return toView(session);
+            return view;
         } catch (RuntimeException exception) {
-            fail(run, "INTERVIEW_CREATE_FAILED", exception.getMessage());
+            fail(run, "INTERVIEW_CREATE_FAILED", exception.getClass().getSimpleName());
             throw exception;
         }
     }
 
     @Transactional(readOnly = true)
-    public List<InterviewSessionView> findAll() {
-        return sessionRepository.findAllByOrderByUpdatedAtDesc().stream()
-                .map(this::toView)
-                .toList();
+    public List<InterviewSessionView> findAll() { return findAll(0, 20); }
+
+    @Transactional(readOnly = true)
+    public List<InterviewSessionView> findAll(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("分页范围无效");
+        var sessions = sessionRepository.findAllByOrderByUpdatedAtDesc(org.springframework.data.domain.PageRequest.of(page, size));
+        if (sessions.isEmpty()) return List.of();
+        var ids = sessions.stream().map(InterviewSessionEntity::getId).toList();
+        var counts = turnRepository.summarizeSessions(ids).stream().collect(java.util.stream.Collectors.toMap(
+                InterviewTurnJpaRepository.Counts::getSessionId, item -> item));
+        var latest = turnRepository.latestSummaries(ids).stream().collect(java.util.stream.Collectors.toMap(
+                InterviewTurnJpaRepository.Summary::getSessionId, item -> item));
+        return sessions.stream().map(session -> {
+            var last = latest.get(session.getId()); var summary = counts.get(session.getId());
+            var turn = last == null ? null : new InterviewTurnView(last.getId(), last.getSequenceNo(),
+                    last.getKnowledgeId(), last.getQuestionTitle(), last.getQuestionText(), last.getCategory(),
+                    last.getDifficulty(), last.getFollowUp(), null, last.getStatus().name(), null, last.getAskedAt(), null, null);
+            return InterviewSessionView.from(session, turn, summary == null ? 0 : (int) summary.getAnsweredQuestions(),
+                    summary == null ? 0 : summary.getLatestSequence() - summary.getLastMainSequence());
+        }).toList();
     }
 
     @Transactional
@@ -157,148 +187,233 @@ public class InterviewSessionService {
         return toView(findSession(sessionId));
     }
 
-    @Transactional
     public InterviewAnswerResult submitAnswer(String sessionId, String userAnswer) {
         validateText(userAnswer, "answer");
-        InterviewSessionEntity session = findSession(sessionId);
-        require(session, InterviewSessionStatus.WAITING_FOR_ANSWER, "提交回答");
-        InterviewTurnEntity turn = latestTurn(sessionId);
-        if (turn.getStatus().name().equals("EVALUATED")) {
-            throw new InterviewSessionStateException(sessionId, session.getStatus(), "重复提交当前题目");
-        }
-        InterviewQuestion question = findQuestion(turn.getKnowledgeId());
-        int previousFollowUps = followUpsBeforeCurrent(sessionId, turn);
-        int followUpsUsed = previousFollowUps + (turn.isFollowUp() ? 1 : 0);
-        session.evaluating(clock.instant());
-        sessionRepository.save(session);
-
+        if (userAnswer.length() > 8000) throw new IllegalArgumentException("回答不能超过8000字符");
+        AnswerClaim claim = inTransaction(() -> {
+            var session = findSession(sessionId);
+            require(session, InterviewSessionStatus.WAITING_FOR_ANSWER, "提交回答");
+            var turn = latestTurn(sessionId);
+            if (turn.getStatus() == com.cyong.myagent.interview.domain.InterviewTurnStatus.EVALUATED)
+                throw new InterviewSessionStateException(sessionId, session.getStatus(), "重复提交当前题目");
+            String token = UUID.randomUUID().toString();
+            session.claimEvaluation(token, clock.instant());
+            sessionRepository.save(session);
+            InterviewQuestion question = turn.getScenarioQuestionJson() == null ? findQuestion(turn.getKnowledgeId())
+                    : jsonCodec.readScenarioQuestion(turn.getScenarioQuestionJson());
+            return new AnswerClaim(sessionId, turn.getId(), token, question, turn.getQuestionText());
+        });
         AgentRunContext run = startRun(userAnswer.trim());
         try {
-            InterviewQuestionSelector.SelectionCriteria retrievalCriteria = criteria(
-                    session, Set.of(), List.of(turn.getQuestionTitle()));
-            List<InterviewQuestion> ragCandidates = executeStep(run, "rag", "rag_retrieval",
-                    () -> questionSelector.retrieveCandidates(retrievalCriteria));
-            // RAG is the evidence path. The stable question id is retained as
-            // the final source of truth so a similar result cannot change the turn.
-            if (ragCandidates.stream().noneMatch(item -> item.id().equals(question.id()))) {
-                ragCandidates = List.of(question);
+            if (!isScenario(claim.question())) {
+                executeStep(run, "rag", "rag_retrieval", () -> questionSelector.retrieveCandidates(
+                        new InterviewQuestionSelector.SelectionCriteria("", claim.question().category(),
+                                claim.question().difficult(), Set.of(), List.of(claim.question().title()))));
             }
-            InterviewQuestion standardQuestion = question;
-            List<InterviewQuestion> finalRagCandidates = ragCandidates;
-            InterviewEvaluationResult evaluated = evaluateWithContext(run, standardQuestion,
-                    turn.getQuestionText(), userAnswer);
-            boolean followUpRequired = InterviewFollowUpPolicy.shouldAskFollowUp(
-                    evaluated.evaluation(), followUpsUsed)
-                    && !coversPreviousMissingPoints(sessionId, turn, userAnswer);
-            InterviewEvaluation evaluation = followUpRequired || !evaluated.evaluation().needsFollowUp()
-                    ? evaluated.evaluation()
-                    : evaluated.evaluation().endFollowUp(
-                    InterviewFollowUpPolicy.endReason(evaluated.evaluation(), followUpsUsed));
-            turn.recordAnswer(userAnswer.trim(), evaluation,
-                    objectMapper, clock.instant());
-            turnRepository.save(turn);
-            masteryService.record(standardQuestion, evaluation, clock.instant());
-            QuestionReviewSnapshot review = turn.isFollowUp() ? null
-                    : executeStep(run, "review", "review_scheduling",
-                    () -> masteryService.recordReview(standardQuestion, evaluation, turn.getAnsweredAt()));
-            boolean completed = shouldComplete(session, sessionId) && !followUpRequired;
-            if (followUpRequired) {
-                session.followUp(clock.instant());
-            } else if (completed) {
-                session.complete(averageScore(sessionId), clock.instant());
-                executeStep(run, "report", "report_generation",
-                        () -> reportService.generate(session, turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId)));
-            } else {
-                session.waitingForNext(clock.instant());
+            var evaluation = evaluateWithContext(run, claim.question(), claim.askedQuestion(), userAnswer).evaluation();
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("评分已取消");
+            InterviewAnswerResult result;
+            try {
+                result = inTransaction(() -> completeAnswer(claim, userAnswer, evaluation, run));
+            } catch (org.springframework.dao.OptimisticLockingFailureException
+                     | org.springframework.dao.DataIntegrityViolationException conflict) {
+                // Retry only the rolled-back DB finalization; never pay for another model invocation.
+                result = inTransaction(() -> completeAnswer(claim, userAnswer, evaluation, run));
             }
-            sessionRepository.save(session);
             if (agentRunService != null) {
-                agentRunService.recordQualitySignals(run, !finalRagCandidates.isEmpty(),
-                        !(answerEvaluator instanceof DeterministicInterviewAnswerEvaluator));
+                agentRunService.recordQualitySignals(run, !isScenario(claim.question()),
+                        evaluation.source() == com.cyong.myagent.interview.domain.EvaluationSource.MODEL);
                 agentRunService.succeed(run);
             }
-            return new InterviewAnswerResult(toView(session),
-                    InterviewTurnView.from(turn, jsonCodec), evaluation, completed,
-                    !completed, run == null ? null : run.runId(), review);
+            return result;
         } catch (RuntimeException exception) {
-            fail(run, "INTERVIEW_EVALUATION_FAILED", exception.getMessage());
-            session.waitingForNext(clock.instant());
-            sessionRepository.save(session);
+            try {
+                inTransaction(() -> {
+                    var session = findSession(sessionId);
+                    if (claim.token().equals(session.getEvaluationToken())) {
+                        session.waitingForNext(clock.instant());
+                        sessionRepository.save(session);
+                    }
+                    return null;
+                });
+            } catch (RuntimeException recoveryFailure) {
+                // The persisted lease is recovered by recoverAbandonedEvaluations after the deadline.
+            }
+            fail(run, "INTERVIEW_EVALUATION_FAILED", exception.getClass().getSimpleName());
             throw exception;
         }
     }
 
-    @Transactional
-    public InterviewSessionView next(String sessionId) {
-        InterviewSessionEntity session = findSession(sessionId);
-        requireNotCompleted(session, "继续下一题");
-        InterviewTurnEntity latest = latestTurn(sessionId);
-        if (latest.getStatus().name().equals("ASKED")) {
-            throw new InterviewSessionStateException(sessionId, session.getStatus(), "继续下一题");
+    private InterviewAnswerResult completeAnswer(AnswerClaim claim, String userAnswer,
+                                                  InterviewEvaluation raw, AgentRunContext run) {
+        var session = findSession(claim.sessionId());
+        if (session.getStatus() != InterviewSessionStatus.EVALUATING
+                || !claim.token().equals(session.getEvaluationToken())) {
+            throw new InterviewSessionStateException(claim.sessionId(), session.getStatus(), "过期的评分结果");
         }
+        List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(claim.sessionId());
+        var turn = turns.stream().filter(item -> item.getId().equals(claim.turnId())).findFirst().orElseThrow();
+        int followUpsUsed = followUpsBeforeCurrent(turns, turn) + (turn.isFollowUp() ? 1 : 0);
+        boolean switchTopic = !session.isDailyReview() && InterviewFollowUpPolicy.shouldSwitchTopic(raw);
+        boolean scenario = isScenario(claim.question());
+        boolean followUpRequired = !switchTopic && !scenario && InterviewFollowUpPolicy.shouldAskFollowUp(raw, followUpsUsed)
+                && !coversPreviousMissingPoints(turns, turn, userAnswer);
+        InterviewEvaluation evaluation = followUpRequired || !raw.needsFollowUp() ? raw
+                : raw.endFollowUp(switchTopic || scenario ? "" : InterviewFollowUpPolicy.endReason(raw, followUpsUsed));
+        turn.recordAnswer(userAnswer.trim(), evaluation, objectMapper, clock.instant());
+        if (!evaluation.updatesLearningState()) {
+            turn.awaitRetry();
+            turnRepository.save(turn);
+            session.waitingForNext(clock.instant());
+            sessionRepository.save(session);
+            return new InterviewAnswerResult(toView(session, turns), InterviewTurnView.from(turn, jsonCodec),
+                    evaluation, false, false, run == null ? null : run.runId(), null);
+        }
+        turnRepository.save(turn);
+        if (!scenario) masteryService.record(claim.question(), turn.getQuestionText(), evaluation, clock.instant());
+        QuestionReviewSnapshot review = turn.isFollowUp() || scenario ? null : executeStep(run, "review", "review_scheduling",
+                () -> masteryService.recordReview(claim.question(), evaluation, turn.getAnsweredAt()));
+        boolean completed = shouldComplete(session, turns) && !followUpRequired;
+        if (followUpRequired) session.followUp(clock.instant());
+        else if (completed) {
+            session.complete(averageScore(turns), clock.instant());
+            executeStep(run, "report", "report_generation", () -> reportService.generate(session, turns));
+        } else session.waitingForNext(clock.instant());
+        sessionRepository.save(session);
+        return new InterviewAnswerResult(toView(session, turns), InterviewTurnView.from(turn, jsonCodec),
+                evaluation, completed, !completed, run == null ? null : run.runId(), review);
+    }
 
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    public void recoverAbandonedEvaluations() {
+        inTransaction(() -> {
+            for (var session : sessionRepository.findAllByStatusAndUpdatedAtBefore(
+                    InterviewSessionStatus.EVALUATING, clock.instant().minusSeconds(180))) {
+                session.waitingForNext(clock.instant());
+                sessionRepository.save(session);
+            }
+            return null;
+        });
+    }
+
+    private record AnswerClaim(String sessionId, String turnId, String token,
+                               InterviewQuestion question, String askedQuestion) { }
+
+    public InterviewSessionView next(String sessionId) {
+        NextSnapshot snapshot = inTransaction(() -> {
+            var session = findSession(sessionId);
+            requireNotCompleted(session, "继续下一题");
+            var latest = latestTurn(sessionId);
+            if (session.getStatus() == InterviewSessionStatus.EVALUATING
+                    || latest.getStatus() != com.cyong.myagent.interview.domain.InterviewTurnStatus.EVALUATED) {
+                throw new InterviewSessionStateException(sessionId, session.getStatus(), "继续下一题");
+            }
+            var turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
+            Set<String> completed = new HashSet<>(turns.stream().map(InterviewTurnEntity::getKnowledgeId).toList());
+            var evaluation = InterviewTurnView.from(latest, jsonCodec).evaluation();
+            boolean switchTopic = !session.isDailyReview() && InterviewFollowUpPolicy.shouldSwitchTopic(evaluation);
+            var criteria = criteria(session, completed,
+                    switchTopic || evaluation == null ? List.of() : evaluation.missingKnowledgePoints());
+            if (switchTopic) {
+                criteria = new InterviewQuestionSelector.SelectionCriteria(criteria.targetRole(), criteria.direction(),
+                        criteria.difficulty(), completed, List.of(), latest.getCategory());
+            }
+            return new NextSnapshot(session.getCurrentTurnNo(), session.getStatus(), latest.getKnowledgeId(),
+                    evaluation == null ? "请进一步解释这道题的原理和应用场景。" : evaluation.recommendedFollowUpQuestion(),
+                    session.isDailyReview(), jsonCodec.readStrings(session.getReviewQuestionIdsJson()),
+                    criteria, switchTopic && shouldComplete(session, turns),
+                    switchTopic ? session.getResumeContext() : null,
+                    switchTopic && session.getResumeContext() != null
+                            ? turns.stream().map(turn -> new ResumeScenarioQuestionGenerator.AskedQuestion(
+                                    turn.getCategory(), turn.getQuestionText())).toList()
+                            : List.of());
+        });
+        if (snapshot.completeInsteadOfFollowingUp()) {
+            return inTransaction(() -> {
+                requireCurrentTurn(sessionId, snapshot);
+                return finish(sessionId);
+            });
+        }
         AgentRunContext run = startRun("继续面试: " + sessionId);
         try {
-            if (session.getStatus() == InterviewSessionStatus.FOLLOW_UP) {
-                InterviewQuestion question = findQuestion(latest.getKnowledgeId());
-                InterviewTurnView previous = InterviewTurnView.from(latest, jsonCodec);
-                String followUpQuestion = executeStep(run, "follow_up", "follow_up_generation", () ->
-                        previous.evaluation() == null
-                                ? "请进一步解释这道题的原理和应用场景。"
-                                : previous.evaluation().recommendedFollowUpQuestion());
-                int sequence = latest.getSequenceNo() + 1;
-                session.selectFollowUp(followUpQuestion, sequence, clock.instant());
-                sessionRepository.save(session);
-                turnRepository.save(new InterviewTurnEntity(sessionId, sequence, question,
-                        followUpQuestion, true, clock.instant()));
-                succeed(run);
-                return toView(session);
-            }
-
-            Set<String> completedIds = new HashSet<>(turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId)
-                    .stream().map(InterviewTurnEntity::getKnowledgeId).toList());
-            List<String> missing = InterviewTurnView.from(latest, jsonCodec).evaluation() == null
-                    ? List.of() : InterviewTurnView.from(latest, jsonCodec).evaluation().missingKnowledgePoints();
-            InterviewQuestionSelector.SelectionCriteria criteria = criteria(session, completedIds, missing);
-            InterviewQuestion nextQuestion;
-            if (session.isDailyReview()) {
-                nextQuestion = executeStep(run, "selection", "due_review_selection",
-                        () -> questionSelector.selectPlanned(
-                                jsonCodec.readStrings(session.getReviewQuestionIdsJson()), completedIds));
+            boolean followUp = snapshot.status() == InterviewSessionStatus.FOLLOW_UP
+                    && snapshot.criteria().previousCategory().isBlank();
+            InterviewQuestion question;
+            if (followUp) question = findQuestion(snapshot.knowledgeId());
+            else if (snapshot.dailyReview()) {
+                question = executeStep(run, "selection", "due_review_selection", () ->
+                        questionSelector.selectPlanned(snapshot.reviewIds(), snapshot.criteria().completedKnowledgeIds()));
             } else {
-                List<InterviewQuestion> ragCandidates = executeStep(run, "rag", "rag_retrieval",
-                        () -> questionSelector.retrieveCandidates(criteria));
-                nextQuestion = executeStep(run, "selection", "question_selection",
-                        () -> questionSelector.select(criteria, ragCandidates));
+                question = selectNextQuestion(snapshot, run);
             }
-            int sequence = latest.getSequenceNo() + 1;
-            session.selectQuestion(nextQuestion, sequence, clock.instant());
-            sessionRepository.save(session);
-            turnRepository.save(new InterviewTurnEntity(sessionId, sequence, nextQuestion,
-                    nextQuestion.title(), false, clock.instant()));
+            String questionText = followUp ? snapshot.followUpQuestion() : question.title();
+            var view = inTransaction(() -> {
+                var session = requireCurrentTurn(sessionId, snapshot);
+                int sequence = snapshot.turnNo() + 1;
+                if (followUp) session.selectFollowUp(questionText, sequence, clock.instant());
+                else session.selectQuestion(question, sequence, clock.instant());
+                sessionRepository.save(session);
+                var turn = new InterviewTurnEntity(sessionId, sequence, question, questionText, followUp, clock.instant());
+                if (isScenario(question)) turn.setScenarioQuestionJson(jsonCodec.write(question));
+                turnRepository.save(turn);
+                return toView(session);
+            });
             succeed(run);
-            return toView(session);
+            return view;
         } catch (RuntimeException exception) {
-            fail(run, "INTERVIEW_NEXT_FAILED", exception.getMessage());
+            fail(run, "INTERVIEW_NEXT_FAILED", exception.getClass().getSimpleName());
             throw exception;
         }
+    }
+
+    private record NextSnapshot(int turnNo, InterviewSessionStatus status, String knowledgeId,
+                                String followUpQuestion, boolean dailyReview, List<String> reviewIds,
+                                InterviewQuestionSelector.SelectionCriteria criteria,
+                                boolean completeInsteadOfFollowingUp, String resumeContext,
+                                List<ResumeScenarioQuestionGenerator.AskedQuestion> askedQuestions) { }
+
+    private InterviewQuestion selectNextQuestion(NextSnapshot snapshot, AgentRunContext run) {
+        var generator = snapshot.resumeContext() == null || scenarioGenerators == null
+                ? null : scenarioGenerators.getIfAvailable();
+        if (generator != null) {
+            var scenario = generator.generate(snapshot.resumeContext(), snapshot.criteria(), snapshot.askedQuestions());
+            if (scenario.isPresent()) return scenario.get();
+        }
+        var candidates = executeStep(run, "rag", "rag_retrieval",
+                () -> questionSelector.retrieveCandidates(snapshot.criteria()));
+        return executeStep(run, "selection", "question_selection",
+                () -> questionSelector.select(snapshot.criteria(), candidates));
+    }
+
+    private boolean isScenario(InterviewQuestion question) {
+        return ResumeScenarioQuestionGenerator.SOURCE.equals(question.sourceFile());
+    }
+
+    private InterviewSessionEntity requireCurrentTurn(String sessionId, NextSnapshot snapshot) {
+        var session = findSession(sessionId);
+        if (session.getCurrentTurnNo() != snapshot.turnNo() || session.getStatus() != snapshot.status()) {
+            throw new InterviewSessionStateException(sessionId, session.getStatus(), "会话已更新，请刷新后重试");
+        }
+        return session;
     }
 
     @Transactional
     public InterviewSessionView finish(String sessionId) {
         InterviewSessionEntity session = findSession(sessionId);
+        if (session.getStatus() == InterviewSessionStatus.EVALUATING)
+            throw new InterviewSessionStateException(sessionId, session.getStatus(), "评分进行中，请稍后结束");
         if (session.getStatus() == InterviewSessionStatus.COMPLETED) {
             return toView(session);
         }
         List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
-        session.complete(averageScore(sessionId), clock.instant());
+        session.complete(averageScore(turns), clock.instant());
         sessionRepository.save(session);
         AgentRunContext run = startRun("结束面试并生成报告");
         try {
             executeStep(run, "report", "report_generation",
                     () -> reportService.generate(session, turns));
             succeed(run);
-            return toView(session);
+            return toView(session, turns);
         } catch (RuntimeException exception) {
             fail(run, "INTERVIEW_REPORT_FAILED", exception.getMessage());
             throw exception;
@@ -326,27 +441,25 @@ public class InterviewSessionService {
         return contextHolder.execute(run, () -> executeStep(run, "evaluation", "answer_evaluation", action));
     }
 
-    private boolean shouldComplete(InterviewSessionEntity session, String sessionId) {
-        long answeredMainQuestions = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId).stream()
-                .filter(turn -> !turn.isFollowUp() && turn.getStatus().name().equals("EVALUATED"))
+    private boolean shouldComplete(InterviewSessionEntity session, List<InterviewTurnEntity> turns) {
+        long answeredMainQuestions = turns.stream()
+                .filter(turn -> !turn.isFollowUp() && turn.getStatus() == com.cyong.myagent.interview.domain.InterviewTurnStatus.EVALUATED)
                 .count();
         return answeredMainQuestions >= session.getTotalQuestions();
     }
 
-    private int followUpsBeforeCurrent(String sessionId, InterviewTurnEntity currentTurn) {
-        List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
+    private int followUpsBeforeCurrent(List<InterviewTurnEntity> turns, InterviewTurnEntity currentTurn) {
         int count = consecutiveFollowUps(turns);
         return currentTurn.isFollowUp() ? Math.max(0, count - 1) : count;
     }
 
-    private boolean coversPreviousMissingPoints(String sessionId,
+    private boolean coversPreviousMissingPoints(List<InterviewTurnEntity> turns,
                                                 InterviewTurnEntity currentTurn,
                                                 String userAnswer) {
         if (!currentTurn.isFollowUp()) {
             return false;
         }
 
-        List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId);
         InterviewTurnEntity previous = turns.stream()
                 .filter(turn -> turn.getSequenceNo() < currentTurn.getSequenceNo())
                 .max(java.util.Comparator.comparingInt(InterviewTurnEntity::getSequenceNo))
@@ -371,9 +484,10 @@ public class InterviewSessionService {
                 .contains(InterviewEvaluationSupport.normalize(expected));
     }
 
-    private BigDecimal averageScore(String sessionId) {
-        return BigDecimal.valueOf(turnRepository.findBySessionIdOrderBySequenceNoAsc(sessionId).stream()
-                .filter(turn -> turn.getTotalScore() != null)
+    private BigDecimal averageScore(List<InterviewTurnEntity> turns) {
+        return BigDecimal.valueOf(turns.stream()
+                .filter(turn -> turn.getStatus() == com.cyong.myagent.interview.domain.InterviewTurnStatus.EVALUATED
+                        && turn.getTotalScore() != null)
                 .mapToInt(turn -> turn.getTotalScore())
                 .average().orElse(0.0)).setScale(2, java.math.RoundingMode.HALF_UP);
     }
@@ -392,17 +506,19 @@ public class InterviewSessionService {
     }
 
     private InterviewQuestion findQuestion(String knowledgeId) {
-        return questionRepository.findAll().stream()
-                .filter(question -> question.id().equals(knowledgeId))
-                .findFirst()
+        return questionRepository.findById(knowledgeId)
                 .orElseThrow(() -> new IllegalStateException("题库中不存在知识库 ID: " + knowledgeId));
     }
 
     private InterviewSessionView toView(InterviewSessionEntity session) {
         List<InterviewTurnEntity> turns = turnRepository.findBySessionIdOrderBySequenceNoAsc(session.getId());
+        return toView(session, turns);
+    }
+
+    private InterviewSessionView toView(InterviewSessionEntity session, List<InterviewTurnEntity> turns) {
         InterviewTurnEntity latest = turns.isEmpty() ? null : turns.get(turns.size() - 1);
         int answered = (int) turns.stream()
-                .filter(turn -> !turn.isFollowUp() && turn.getStatus().name().equals("EVALUATED"))
+                .filter(turn -> !turn.isFollowUp() && turn.getStatus() == com.cyong.myagent.interview.domain.InterviewTurnStatus.EVALUATED)
                 .count();
         return InterviewSessionView.from(session,
                 latest == null ? null : InterviewTurnView.from(latest, jsonCodec), answered,

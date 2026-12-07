@@ -50,6 +50,12 @@ public class SpringAiAttachmentAiClient implements AttachmentAiClient {
             %s
             """;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.cyong.myagent.application.ExternalCalls externalCalls;
+    private <T> T modelCall(java.util.function.Supplier<T> action) {
+        return externalCalls == null ? action.get() : externalCalls.model(action);
+    }
+
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final AttachmentProperties properties;
@@ -77,13 +83,13 @@ public class SpringAiAttachmentAiClient implements AttachmentAiClient {
                     .multiModel(true)
                     .temperature(0.0)
                     .build();
-            String result = chatClient.prompt()
+            String result = modelCall(() -> chatClient.prompt()
                     .options(options)
                     .user(user -> user
                             .text("完整提取图片中的所有可见文字，保持原有顺序。只返回提取出的文字，不要解释。")
                             .media(MimeTypeUtils.parseMimeType(contentType), resource))
                     .call()
-                    .content();
+                    .content());
             if (result == null || result.isBlank()) {
                 throw new AttachmentProcessingException("视觉模型没有识别出图片文字");
             }
@@ -91,6 +97,7 @@ public class SpringAiAttachmentAiClient implements AttachmentAiClient {
         } catch (AttachmentProcessingException exception) {
             throw exception;
         } catch (RuntimeException exception) {
+            if (Thread.currentThread().isInterrupted()) throw exception;
             throw new AttachmentProcessingException("图片识别失败，请检查 DashScope 视觉模型配置", exception);
         }
     }
@@ -101,16 +108,17 @@ public class SpringAiAttachmentAiClient implements AttachmentAiClient {
                 ? extractedText
                 : extractedText.substring(0, 40_000);
         try {
-            String output = chatClient.prompt()
+            String output = modelCall(() -> chatClient.prompt()
                     .user(ANALYSIS_PROMPT.formatted(
                             instruction == null ? "" : instruction,
                             fileName,
                             textForModel
                     ))
                     .call()
-                    .content();
+                    .content());
             return parse(output);
         } catch (RuntimeException exception) {
+            if (Thread.currentThread().isInterrupted()) throw exception;
             return AttachmentHeuristics.analyze(instruction, extractedText);
         }
     }

@@ -28,12 +28,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.io.IOException;
-import java.util.concurrent.CompletableFuture;
 
 @RestController
 @RequestMapping("/api/conversations")
 @Tag(name = "持久化会话", description = "MySQL 保存完整记录，Redis 缓存最近上下文")
 public class ConversationController {
+
+    @org.springframework.beans.factory.annotation.Autowired private SseTasks sseTasks;
 
     private final ConversationService conversationService;
 
@@ -75,9 +76,7 @@ public class ConversationController {
     @Operation(summary = "以 SSE 流式发送消息", description = "发送可验证的处理阶段和增量回答，不暴露模型内部思维链")
     public SseEmitter chatStream(@PathVariable String conversationId,
                                  @Valid @RequestBody ChatRequest request) {
-        SseEmitter emitter = new SseEmitter(0L);
-        CompletableFuture.runAsync(() -> streamChat(emitter, conversationId, request.message()));
-        return emitter;
+        return sseTasks.start(emitter -> streamChat(emitter, conversationId, request.message()));
     }
 
     private void streamChat(SseEmitter emitter, String conversationId, String message) {
@@ -95,7 +94,7 @@ public class ConversationController {
         } catch (Exception exception) {
             try {
                 send(emitter, "error", new ConversationStreamError(
-                        exception.getMessage() == null ? "回答生成失败" : exception.getMessage()
+                        ApiErrors.publicMessage(exception)
                 ));
             } catch (Exception ignored) {
                 // The client may have disconnected before the error event was sent.

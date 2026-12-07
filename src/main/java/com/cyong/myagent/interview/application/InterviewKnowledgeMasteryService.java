@@ -31,15 +31,36 @@ public class InterviewKnowledgeMasteryService {
 
     @Transactional
     public void record(InterviewQuestion question, InterviewEvaluation evaluation, Instant answeredAt) {
-        for (String knowledgePoint : InterviewEvaluationSupport.knowledgePoints(question)) {
-            var existing = repository.findByKnowledgeIdAndKnowledgePoint(question.id(), knowledgePoint);
-            InterviewKnowledgeMasteryEntity mastery = existing.orElseGet(() -> new InterviewKnowledgeMasteryEntity(
-                    question.id(), knowledgePoint, objectMapper, evaluation, answeredAt));
-            if (existing.isPresent()) {
-                mastery.record(evaluation, objectMapper, answeredAt);
+        record(question, question.title(), evaluation, answeredAt);
+    }
+
+    @Transactional
+    public void record(InterviewQuestion question, String askedQuestion,
+                       InterviewEvaluation evaluation, Instant answeredAt) {
+        if (!evaluation.updatesLearningState()) return;
+        var scope = InterviewEvaluationSupport.focusKnowledgePoints(question, askedQuestion);
+        var observed = scope.stream().filter(point -> mentions(evaluation.coveredKnowledgePoints(), point)
+                || mentions(evaluation.missingKnowledgePoints(), point)).distinct().toList();
+        if (observed.isEmpty()) return;
+        var existing = repository.findAllByKnowledgeId(question.id()).stream().collect(
+                java.util.stream.Collectors.toMap(InterviewKnowledgeMasteryEntity::getKnowledgePoint, item -> item));
+        for (String point : observed) {
+            int pointScore = mentions(evaluation.missingKnowledgePoints(), point) ? 0 : evaluation.totalScore();
+            var mastery = existing.get(point);
+            if (mastery == null) {
+                mastery = new InterviewKnowledgeMasteryEntity(question.id(), point, objectMapper,
+                        evaluation, answeredAt, pointScore);
+            } else {
+                mastery.record(evaluation, objectMapper, answeredAt, pointScore);
             }
             repository.save(mastery);
         }
+    }
+
+    private boolean mentions(List<String> observations, String point) {
+        String normalized = point.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
+        return observations.stream().anyMatch(value -> value.toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("\\s+", "").contains(normalized));
     }
 
     @Transactional

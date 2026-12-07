@@ -39,6 +39,12 @@ public class InterviewTurnEntity {
     @Column(name = "question_text", nullable = false, columnDefinition = "LONGTEXT")
     private String questionText;
 
+    @Column(name = "scenario_question_json", columnDefinition = "LONGTEXT")
+    private String scenarioQuestionJson;
+
+    public void setScenarioQuestionJson(String scenarioQuestionJson) { this.scenarioQuestionJson = scenarioQuestionJson; }
+    public String getScenarioQuestionJson() { return scenarioQuestionJson; }
+
     @Column(nullable = false, length = 120)
     private String category;
 
@@ -109,6 +115,17 @@ public class InterviewTurnEntity {
     @Column(name = "evaluated_at")
     private Instant evaluatedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "evaluation_source", length = 24)
+    private com.cyong.myagent.interview.domain.EvaluationSource evaluationSource;
+
+    @Column(name = "fallback_reason", length = 64)
+    private String fallbackReason;
+
+    public com.cyong.myagent.interview.domain.EvaluationSource getEvaluationSource() { return evaluationSource; }
+    public String getFallbackReason() { return fallbackReason; }
+    public void awaitRetry() { this.status = InterviewTurnStatus.ASKED; }
+
     protected InterviewTurnEntity() {
     }
 
@@ -129,6 +146,8 @@ public class InterviewTurnEntity {
 
     public void recordAnswer(String userAnswer, InterviewEvaluation evaluation,
                              ObjectMapper objectMapper, Instant answeredAt) {
+        this.evaluationSource = evaluation.source();
+        this.fallbackReason = evaluation.fallbackReason();
         this.userAnswer = userAnswer;
         this.status = InterviewTurnStatus.EVALUATED;
         this.totalScore = evaluation.totalScore();

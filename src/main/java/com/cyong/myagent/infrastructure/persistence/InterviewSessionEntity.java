@@ -61,8 +61,20 @@ public class InterviewSessionEntity {
     @Column(name = "review_question_ids_json", columnDefinition = "LONGTEXT")
     private String reviewQuestionIdsJson;
 
+    @Column(name = "resume_context", columnDefinition = "LONGTEXT")
+    private String resumeContext;
+
+    public void setResumeContext(String resumeContext) { this.resumeContext = resumeContext; }
+    public String getResumeContext() { return resumeContext; }
+
     @Version
     private Long version;
+
+    @Column(name = "evaluation_token", length = 36)
+    private String evaluationToken;
+    public String getEvaluationToken() { return evaluationToken; }
+    public void claimEvaluation(String token, Instant now) { evaluationToken = token; evaluating(now); }
+
 
     public void setReviewQuestionIdsJson(String reviewQuestionIdsJson) {
         this.reviewQuestionIdsJson = reviewQuestionIdsJson;
@@ -91,6 +103,7 @@ public class InterviewSessionEntity {
         this.currentQuestionId = question.id();
         this.currentQuestionTitle = question.title();
         this.currentTurnNo = turnNo;
+        this.evaluationToken = null;
         this.status = InterviewSessionStatus.WAITING_FOR_ANSWER;
         this.updatedAt = updatedAt;
     }
@@ -99,6 +112,7 @@ public class InterviewSessionEntity {
         this.currentQuestionId = this.currentQuestionId;
         this.currentQuestionTitle = questionText;
         this.currentTurnNo = turnNo;
+        this.evaluationToken = null;
         this.status = InterviewSessionStatus.WAITING_FOR_ANSWER;
         this.updatedAt = updatedAt;
     }
@@ -109,16 +123,19 @@ public class InterviewSessionEntity {
     }
 
     public void followUp(Instant updatedAt) {
+        this.evaluationToken = null;
         this.status = InterviewSessionStatus.FOLLOW_UP;
         this.updatedAt = updatedAt;
     }
 
     public void waitingForNext(Instant updatedAt) {
+        this.evaluationToken = null;
         this.status = InterviewSessionStatus.WAITING_FOR_ANSWER;
         this.updatedAt = updatedAt;
     }
 
     public void complete(BigDecimal totalScore, Instant completedAt) {
+        this.evaluationToken = null;
         this.status = InterviewSessionStatus.COMPLETED;
         this.totalScore = totalScore;
         this.completedAt = completedAt;

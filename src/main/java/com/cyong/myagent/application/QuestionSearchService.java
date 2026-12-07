@@ -37,10 +37,7 @@ public class QuestionSearchService {
         if (id == null || id.isBlank()) {
             return Optional.empty();
         }
-        return questionRepository.findAll()
-                .stream()
-                .filter(question -> question.id().equals(id))
-                .findFirst();
+        return questionRepository.findById(id);
     }
 
     public Optional<InterviewQuestion> findById(Long id){

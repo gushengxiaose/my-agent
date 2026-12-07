@@ -1,6 +1,6 @@
 package com.cyong.myagent.infrastructure.persistence;
 
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import com.cyong.myagent.domain.ConversationMessage;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

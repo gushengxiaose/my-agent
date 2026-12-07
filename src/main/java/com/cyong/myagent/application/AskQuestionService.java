@@ -1,5 +1,7 @@
 package com.cyong.myagent.application;
 
+import com.cyong.myagent.domain.QuestionReference;
+
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +26,7 @@ public class AskQuestionService {
     }
 
     public ChatAnswer ask(String message) {
+        InputLimits.text(message, "message", 2000);
         if (message == null || message.isBlank()) {
             throw new IllegalArgumentException("message 不能为空");
         }

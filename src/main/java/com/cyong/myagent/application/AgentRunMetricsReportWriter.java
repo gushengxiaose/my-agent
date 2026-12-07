@@ -31,28 +31,25 @@ public class AgentRunMetricsReportWriter {
         this.clock = clock;
     }
 
-    public void write(AgentRunMetrics metrics) {
-        if (metrics == null) {
-            return;
-        }
-
+    public synchronized void write(AgentRunMetrics metrics) {
+        if (metrics == null) return;
+        Path temporaryPath = null;
         try {
             Path parent = reportPath.toAbsolutePath().getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-
-            Path temporaryPath = reportPath.resolveSibling(reportPath.getFileName() + ".tmp");
+            Files.createDirectories(parent);
+            temporaryPath = Files.createTempFile(parent, reportPath.getFileName() + ".", ".tmp");
             Files.writeString(temporaryPath, render(metrics), StandardCharsets.UTF_8);
             try {
-                Files.move(temporaryPath, reportPath,
-                        StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
+                Files.move(temporaryPath, reportPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporaryPath, reportPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException exception) {
-            throw new IllegalStateException("无法写入 Agent 运行指标报告: " + reportPath, exception);
+            throw new IllegalStateException("无法写入 Agent 运行指标报告", exception);
+        } finally {
+            if (temporaryPath != null) {
+                try { Files.deleteIfExists(temporaryPath); } catch (IOException ignored) { }
+            }
         }
     }
 

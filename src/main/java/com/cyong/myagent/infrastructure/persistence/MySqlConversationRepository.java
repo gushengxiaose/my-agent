@@ -1,7 +1,7 @@
 package com.cyong.myagent.infrastructure.persistence;
 
 import com.cyong.myagent.application.ConversationRepository;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import com.cyong.myagent.domain.Conversation;
 import com.cyong.myagent.domain.ConversationMessage;
 import com.fasterxml.jackson.core.JsonProcessingException;

@@ -136,8 +136,9 @@ public class ConversationService {
                 : progressListener;
         report(listener, "understanding", "正在理解你的问题");
         Conversation conversation = findById(conversationId);
+        InputLimits.text(message, "message", 2000);
         String normalizedMessage = message.trim();
-        List<ConversationMessage> history = loadRecentHistory(conversationId);
+        List<ConversationMessage> history = loadRecentHistory(conversationId, conversation.updatedAt());
         report(listener, "routing", "正在判断回答路径");
         AgentRunContext run = agentRunService == null
                 ? null
@@ -149,30 +150,28 @@ public class ConversationService {
                     ? generateReply(conversation.mode(), normalizedMessage, history, run, listener)
                     : agentRunContextHolder.execute(run,
                     () -> generateReply(conversation.mode(), normalizedMessage, history, run, listener));
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            report(listener, "persistence", "正在保存会话记录");
+            Instant userCreatedAt = clock.instant();
+            Instant assistantCreatedAt = userCreatedAt.plusMillis(1);
+            ConversationMessage userMessage = new ConversationMessage(
+                    null, conversationId, "user", normalizedMessage, List.of(), userCreatedAt, false
+            );
+            ConversationMessage assistantMessage = new ConversationMessage(
+                    null, conversationId, "assistant", reply.answer(), reply.references(), assistantCreatedAt,
+                    reply.aiGenerated(), run == null ? null : run.runId()
+            );
+
+            conversationRepository.appendExchange(conversationId, userMessage, assistantMessage);
+            recentConversationMemory.append(conversationId, List.of(userMessage, assistantMessage), conversation.updatedAt());
             if (agentRunService != null) {
                 agentRunService.recordQualitySignals(run, !reply.references().isEmpty(), reply.aiGenerated());
                 agentRunService.succeed(run);
             }
         } catch (RuntimeException exception) {
-            if (agentRunService != null) {
-                agentRunService.fail(run, "AGENT_EXECUTION_FAILED", exception.getMessage());
-            }
+            if (agentRunService != null) agentRunService.fail(run, "AGENT_EXECUTION_FAILED", exception.getClass().getSimpleName());
             throw exception;
         }
-
-        report(listener, "persistence", "正在保存会话记录");
-        Instant userCreatedAt = clock.instant();
-        Instant assistantCreatedAt = userCreatedAt.plusMillis(1);
-        ConversationMessage userMessage = new ConversationMessage(
-                null, conversationId, "user", normalizedMessage, List.of(), userCreatedAt, false
-        );
-        ConversationMessage assistantMessage = new ConversationMessage(
-                null, conversationId, "assistant", reply.answer(), reply.references(), assistantCreatedAt,
-                reply.aiGenerated(), run == null ? null : run.runId()
-        );
-
-        conversationRepository.appendExchange(conversationId, userMessage, assistantMessage);
-        recentConversationMemory.append(conversationId, List.of(userMessage, assistantMessage));
         return new ConversationReply(run == null ? null : run.runId(),
                 reply.answer(), reply.references(), reply.aiGenerated());
     }
@@ -191,8 +190,8 @@ public class ConversationService {
         conversationIds.forEach(recentConversationMemory::delete);
     }
 
-    private List<ConversationMessage> loadRecentHistory(String conversationId) {
-        List<ConversationMessage> cached = recentConversationMemory.get(conversationId);
+    private List<ConversationMessage> loadRecentHistory(String conversationId, Instant committedAt) {
+        List<ConversationMessage> cached = recentConversationMemory.get(conversationId, committedAt);
         if (!cached.isEmpty()) {
             return cached;
         }

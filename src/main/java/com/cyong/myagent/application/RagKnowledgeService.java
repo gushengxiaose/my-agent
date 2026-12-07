@@ -1,21 +1,14 @@
 package com.cyong.myagent.application;
 
 import com.cyong.myagent.domain.InterviewQuestion;
-import com.cyong.myagent.infrastructure.rag.InterviewQuestionDocumentMapper;
-import io.qdrant.client.QdrantClient;
-import io.qdrant.client.grpc.JsonWithInt;
-import io.qdrant.client.grpc.Points;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,9 +26,6 @@ public class RagKnowledgeService {
     private static final int RESULT_LIMIT = 3;
     private static final int LEXICAL_CANDIDATE_MIN_SCORE = 80;
     private static final int EMBEDDING_BATCH_SIZE = 10;
-    private static final int QDRANT_SCROLL_PAGE_SIZE = 100;
-    private static final int QDRANT_DELETE_BATCH_SIZE = 100;
-    private static final long QDRANT_OPERATION_TIMEOUT_SECONDS = 30;
     private static final double SIMILARITY_THRESHOLD = 0.5;
     private static final Pattern TECH_TERM_PATTERN = Pattern.compile("[a-z0-9+#.]{2,}");
     /**
@@ -45,7 +35,7 @@ public class RagKnowledgeService {
      */
     private static final Set<String> GENERIC_DOMAIN_TERMS = Set.of(
             "java", "jvm", "spring", "spring boot", "springboot", "mysql", "redis",
-            "分布式", "微服务", "设计模式", "集合", "并发", "缓存", "面试", "题目"
+            "分布式", "微服务", "设计模式", "集合", "并发", "缓存", "面试", "题目", "netty", "mybatis"
     );
     private static final List<String> SUPPORTED_DOMAIN_TERMS = List.of(
             "java", "jvm", "spring", "spring boot", "springboot", "mysql", "redis",
@@ -61,19 +51,52 @@ public class RagKnowledgeService {
     );
 
     private final QuestionRepository questionRepository;
-    private final InterviewQuestionDocumentMapper documentMapper;
+    private final KnowledgeDocumentFactory documentMapper;
     private final VectorStore vectorStore;
-    private final String qdrantCollectionName;
+    private final VectorIndexMaintenance indexMaintenance;
+    @org.springframework.beans.factory.annotation.Autowired private ExternalCalls externalCalls;
+
+    /**
+     * Pre-normalized document fields so lexical scoring does not re-normalize
+     * metadata and answer body on every retrieval request.
+     */
+    private record NormalizedDocument(
+            String title,
+            String tags,
+            String keywords,
+            String category,
+            String text,
+            Document raw
+    ) {}
+
+    /**
+     * Immutable in-memory snapshot of the knowledge base.  The question set
+     * is small (hundreds of entries) and changes only when AI-generated
+     * questions are approved, so a volatile immutable reference avoids
+     * repeated full-table scans during every retrieval request.
+     */
+    private record KnowledgeCache(
+            List<InterviewQuestion> questions,
+            Map<String, InterviewQuestion> questionById,
+            List<Document> documents,
+            Set<String> knowledgeTerms,
+            Map<String, NormalizedDocument> normalizedByKnowledgeId
+    ) {}
+
+    private volatile boolean vectorReady;
+    private final Object indexLock = new Object();
+
+    private volatile KnowledgeCache cache = new KnowledgeCache(
+            List.of(), Map.of(), List.of(), Set.of(), Map.of());
 
     public RagKnowledgeService(QuestionRepository questionRepository,
-                               InterviewQuestionDocumentMapper documentMapper,
+                               KnowledgeDocumentFactory documentMapper,
                                VectorStore vectorStore,
-                               @Value("${spring.ai.vectorstore.qdrant.collection-name:my-agent-knowledge}")
-                               String qdrantCollectionName) {
+                               VectorIndexMaintenance indexMaintenance) {
         this.questionRepository = questionRepository;
         this.documentMapper = documentMapper;
         this.vectorStore = vectorStore;
-        this.qdrantCollectionName = qdrantCollectionName;
+        this.indexMaintenance = indexMaintenance;
     }
 
     @PostConstruct
@@ -83,101 +106,88 @@ public class RagKnowledgeService {
                 .stream()
                 .map(documentMapper::toDocument)
                 .toList();
-        for (int start = 0; start < documents.size(); start += EMBEDDING_BATCH_SIZE) {
-            int end = Math.min(start + EMBEDDING_BATCH_SIZE, documents.size());
-            vectorStore.add(documents.subList(start, end));
-        }
-
-        Set<String> currentKnowledgeIds = questions.stream()
-                .map(InterviewQuestion::id)
+        Map<String, InterviewQuestion> questionById = questions.stream()
+                .collect(Collectors.toUnmodifiableMap(InterviewQuestion::id, question -> question));
+        Set<String> knowledgeTerms = questions.stream()
+                .flatMap(question -> buildKnowledgeTerms(question).stream())
                 .collect(Collectors.toUnmodifiableSet());
-        int deletedPoints = deleteStaleQdrantPoints(currentKnowledgeIds);
-        log.info("RAG knowledge base synchronized: documents={}, stalePointsDeleted={}",
-                documents.size(), deletedPoints);
+        Map<String, NormalizedDocument> normalizedByKnowledgeId = documents.stream()
+                .collect(Collectors.toUnmodifiableMap(this::documentKey, this::toNormalizedDocument));
+        this.cache = new KnowledgeCache(
+                List.copyOf(questions), questionById, List.copyOf(documents), knowledgeTerms,
+                normalizedByKnowledgeId);
+
+        synchronizeIndex();
     }
 
     public void indexQuestion(InterviewQuestion question) {
-        vectorStore.add(List.of(documentMapper.toDocument(question)));
-        log.info("AI generated knowledge indexed: knowledgeId={}", question.id());
-    }
-
-    /**
-     * VectorStore.add performs an upsert, but it cannot discover documents that
-     * were removed from Markdown. Qdrant's native scroll/delete APIs close that
-     * gap while keeping tests backed by SimpleVectorStore provider-neutral.
-     */
-    private int deleteStaleQdrantPoints(Set<String> currentKnowledgeIds) {
-        Optional<QdrantClient> qdrantClient = vectorStore.getNativeClient();
-        if (qdrantClient.isEmpty()) {
-            return 0;
-        }
-
-        List<Points.PointId> stalePointIds = new ArrayList<>();
-        Points.PointId offset = null;
-        try {
-            do {
-                Points.ScrollPoints.Builder request = Points.ScrollPoints.newBuilder()
-                        .setCollectionName(qdrantCollectionName)
-                        .setLimit(QDRANT_SCROLL_PAGE_SIZE)
-                        .setWithPayload(Points.WithPayloadSelector.newBuilder()
-                                .setInclude(Points.PayloadIncludeSelector.newBuilder()
-                                        .addFields("knowledgeId")
-                                        .build())
-                                .build());
-                if (offset != null) {
-                    request.setOffset(offset);
-                }
-
-                Points.ScrollResponse response = qdrantClient.get()
-                        .scrollAsync(request.build())
-                        .get(QDRANT_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                for (Points.RetrievedPoint point : response.getResultList()) {
-                    String knowledgeId = payloadText(point.getPayloadMap().get("knowledgeId"));
-                    if (!currentKnowledgeIds.contains(knowledgeId)) {
-                        stalePointIds.add(point.getId());
-                    }
-                }
-                offset = response.hasNextPageOffset()
-                        ? response.getNextPageOffset()
-                        : null;
-            } while (offset != null);
-
-            for (int start = 0; start < stalePointIds.size(); start += QDRANT_DELETE_BATCH_SIZE) {
-                int end = Math.min(start + QDRANT_DELETE_BATCH_SIZE, stalePointIds.size());
-                qdrantClient.get()
-                        .deleteAsync(qdrantCollectionName, stalePointIds.subList(start, end))
-                        .get(QDRANT_OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        // Call only after approval commits. Lexical search remains available if indexing fails.
+        publishQuestion(question);
+        synchronized (indexLock) {
+            try {
+                writeDocuments(List.of(documentMapper.toDocument(question)));
+            } catch (RuntimeException exception) {
+                vectorReady = false;
+                throw exception;
             }
-            return stalePointIds.size();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Qdrant 索引同步被中断", exception);
-        } catch (TimeoutException | java.util.concurrent.ExecutionException exception) {
-            throw new IllegalStateException("Qdrant 索引同步失败", exception);
         }
     }
 
-    private String payloadText(JsonWithInt.Value value) {
-        if (value == null) {
-            return null;
-        }
-        if (value.hasStringValue()) {
-            return value.getStringValue();
-        }
-        if (value.hasIntegerValue()) {
-            return String.valueOf(value.getIntegerValue());
-        }
-        if (value.hasDoubleValue()) {
-            return String.valueOf(value.getDoubleValue());
-        }
-        if (value.hasBoolValue()) {
-            return String.valueOf(value.getBoolValue());
-        }
-        return null;
+    private synchronized void publishQuestion(InterviewQuestion question) {
+        Map<String, InterviewQuestion> byId = new HashMap<>(cache.questionById());
+        byId.put(question.id(), question);
+        List<InterviewQuestion> questions = byId.values().stream()
+                .sorted(Comparator.comparing(InterviewQuestion::sourceFile)
+                        .thenComparingInt(InterviewQuestion::displayOrder)
+                        .thenComparing(InterviewQuestion::id)).toList();
+        List<Document> documents = questions.stream().map(documentMapper::toDocument).toList();
+        cache = new KnowledgeCache(questions, Map.copyOf(byId), documents,
+                questions.stream().flatMap(q -> buildKnowledgeTerms(q).stream())
+                        .collect(Collectors.toUnmodifiableSet()),
+                documents.stream().collect(Collectors.toUnmodifiableMap(
+                        this::documentKey, this::toNormalizedDocument)));
     }
+
+    @org.springframework.scheduling.annotation.Scheduled(
+            fixedDelayString = "${my-agent.rag.recovery-delay-ms:60000}", initialDelay = 60000)
+    public void retryIndexIfDegraded() {
+        if (!vectorReady) synchronizeIndex();
+    }
+
+    private void synchronizeIndex() {
+        synchronized (indexLock) {
+            KnowledgeCache snapshot = cache;
+            try {
+                List<Document> documents = snapshot.documents();
+                for (int start = 0; start < documents.size(); start += EMBEDDING_BATCH_SIZE) {
+                    writeDocuments(documents.subList(start, Math.min(start + EMBEDDING_BATCH_SIZE, documents.size())));
+                }
+                vectorCall(() -> indexMaintenance.deleteStalePoints(cache.questionById().keySet()));
+                vectorReady = true;
+                log.info("Knowledge index synchronized: documents={}", documents.size());
+            } catch (RuntimeException exception) {
+                vectorReady = false;
+                log.warn("Vector index unavailable; using committed local knowledge: {}", exception.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private <T> T vectorCall(java.util.function.Supplier<T> action) {
+        return externalCalls == null ? action.get() : externalCalls.vector(action);
+    }
+    private void writeDocuments(List<Document> documents) {
+        vectorCall(() -> { vectorStore.add(documents); return null; });
+    }
+
+    public boolean isVectorReady() { return vectorReady; }
+    public int knowledgeCount() { return cache.questionById().size(); }
 
     public List<Document> retrieve(String query){
-        if(!isProbablyInsideKnowledgeBase(query)){
+        return retrieve(query, cache);
+    }
+
+    private List<Document> retrieve(String query, KnowledgeCache snapshot) {
+        if(!isProbablyInsideKnowledgeBase(query, snapshot)){
             return List.of();
         }
 
@@ -186,30 +196,45 @@ public class RagKnowledgeService {
                 .topK(CANDIDATE_TOP_K)
                 .similarityThreshold(SIMILARITY_THRESHOLD)
                 .build();
-        List<Document> vectorCandidates = vectorStore.similaritySearch(request);
+        List<Document> vectorCandidates = List.of();
+        if (vectorReady) {
+            try {
+                vectorCandidates = Objects.requireNonNullElse(vectorCall(() -> vectorStore.similaritySearch(request)), List.of());
+            } catch (RuntimeException exception) {
+                vectorReady = false;
+                log.warn("Vector retrieval failed; continuing lexical search: {}", exception.getClass().getSimpleName());
+            }
+        }
         Map<String, Document> candidateMap = new LinkedHashMap<>();
-        vectorCandidates.forEach(document -> candidateMap.put(documentKey(document), document));
-        questionRepository.findAll().stream()
-                .map(documentMapper::toDocument)
-                .filter(document -> calculateLexicalScore(query, document) >= LEXICAL_CANDIDATE_MIN_SCORE)
-                .forEach(document -> candidateMap.putIfAbsent(documentKey(document), document));
+        vectorCandidates.stream().filter(document -> snapshot.questionById().containsKey(documentKey(document)))
+                .forEach(document -> candidateMap.put(documentKey(document), document));
+        snapshot.normalizedByKnowledgeId().values().stream()
+                .filter(nd -> calculateLexicalScore(query, nd, false) >= LEXICAL_CANDIDATE_MIN_SCORE)
+                .forEach(nd -> candidateMap.putIfAbsent(documentKey(nd.raw()), nd.raw()));
 
         List<Document> candidates = new ArrayList<>(candidateMap.values());
 
         return candidates.stream()
-                .map(document -> new RankedDocument(
-                        document,
-                        calculateLexicalScore(query, document),
-                        calculateSpecificLexicalScore(query, document)
-                ))
+                .map(document -> {
+                    NormalizedDocument nd = snapshot.normalizedByKnowledgeId().get(documentKey(document));
+                    int lexical = nd != null
+                            ? calculateLexicalScore(query, nd, false)
+                            : calculateLexicalScore(query, document);
+                    int specific = nd != null
+                            ? calculateLexicalScore(query, nd, true)
+                            : calculateSpecificLexicalScore(query, document);
+                    return new RankedDocument(document, lexical, specific);
+                })
                 // Domain-only matches (for example, just "Redis") are not
                 // sufficient evidence that this document answers the user's
                 // concrete question.  Let ConversationService use its AI
                 // fallback when no specific knowledge signal is present.
                 .filter(item -> item.specificLexicalScore() > 0)
+                .filter(item -> matchesExplicitDomain(query, item.document()))
                 .sorted(Comparator
                         .comparingInt(RankedDocument::lexicalScore).reversed()
-                        .thenComparing(item -> Objects.requireNonNullElse(item.document().getScore(), 0.0), Comparator.reverseOrder()))
+                        .thenComparing(item -> Objects.requireNonNullElse(item.document().getScore(), 0.0), Comparator.reverseOrder())
+                        .thenComparing(item -> documentKey(item.document())))
                 .limit(RESULT_LIMIT)
                 .map(RankedDocument::document)
                 .toList();
@@ -262,6 +287,66 @@ public class RagKnowledgeService {
             if (text.contains(term)) {
                 score += 5;
             }
+        }
+        return score + (specificOnly ? 0 : intentScore(query, title));
+    }
+
+    /**
+     * Scoring path that uses pre-normalized document fields from the cache,
+     * avoiding repeated metadata normalization and answer-body normalization
+     * on every retrieval request.
+     */
+    private int calculateLexicalScore(String query, NormalizedDocument document, boolean specificOnly) {
+        int score = 0;
+        Set<String> queryTerms = new LinkedHashSet<>(extractQueryTerms(query));
+        addMatchingMetadataTerms(queryTerms, query, document.raw());
+        for (String term : queryTerms) {
+            if (term.isBlank()) {
+                continue;
+            }
+            if (specificOnly && isGenericDomainTerm(term)) {
+                continue;
+            }
+            if (document.title().contains(term)) {
+                score += 120;
+            }
+            if (document.tags().contains(term) || document.keywords().contains(term)) {
+                score += 80;
+            }
+            if (specificOnly) {
+                continue;
+            }
+            if (document.category().contains(term)) {
+                score += 30;
+            }
+            if (document.text().contains(term)) {
+                score += 5;
+            }
+        }
+        return score + (specificOnly ? 0 : intentScore(query, document.title()));
+    }
+
+    private boolean matchesExplicitDomain(String query, Document document) {
+        String normalized = normalize(query);
+        String category = metadataValue(document, "category");
+        List<String> domains = List.of("mysql", "redis", "spring", "jvm", "netty", "mybatis").stream()
+                .filter(domain -> containsDomainTerm(normalized, domain)).toList();
+        return domains.isEmpty() || domains.stream().anyMatch(domain -> category.contains(domain)
+                || metadataValue(document, "title").contains(domain));
+    }
+
+    private int intentScore(String query, String title) {
+        String normalized = normalize(query);
+        int score = 0;
+        String[][] intents = {
+                {"类型|有哪些|哪几种|几种|分为", "类型|有哪些|哪几种|几种|分为"},
+                {"为什么|为何|作用|用途|需要|引入|解决什么", "为什么|为何|作用|用途|需要|解决了什么"},
+                {"如何实现|怎么实现|怎样实现|如何实现一把|下如何实现", "实现|原理"},
+                {"区别|不同|比较", "区别|不同|比较"}
+        };
+        for (String[] intent : intents) {
+            if (Pattern.compile(intent[0]).matcher(normalized).find()
+                    && Pattern.compile(intent[1]).matcher(title).find()) score += 160;
         }
         return score;
     }
@@ -331,6 +416,17 @@ public class RagKnowledgeService {
         return normalize(String.valueOf(document.getMetadata().getOrDefault(key, "")));
     }
 
+    private NormalizedDocument toNormalizedDocument(Document document) {
+        return new NormalizedDocument(
+                metadataValue(document, "title"),
+                metadataValue(document, "tags"),
+                metadataValue(document, "keywords"),
+                metadataValue(document, "category"),
+                normalize(document.getText()),
+                document
+        );
+    }
+
     private String normalize(String value) {
         return value == null ? "" : value
                 .toLowerCase(Locale.ROOT)
@@ -343,10 +439,9 @@ public class RagKnowledgeService {
     }
 
     public List<InterviewQuestion> retrieveQuestion(String query){
-        Map<String, InterviewQuestion> questionMap = questionRepository.findAll()
-                .stream()
-                .collect(Collectors.toMap(InterviewQuestion::id, question -> question));
-        return retrieve(query)
+        KnowledgeCache snapshot = cache;
+        Map<String, InterviewQuestion> questionMap = snapshot.questionById();
+        return retrieve(query, snapshot)
                 .stream()
                 .map(this::extractQuestionId)
                 .flatMap(Optional::stream)
@@ -363,7 +458,7 @@ public class RagKnowledgeService {
      */
     public List<InterviewQuestion> selectQuestionsForGeneration(String query) {
         String normalizedQuery = normalize(query);
-        List<InterviewQuestion> allQuestions = questionRepository.findAll();
+        List<InterviewQuestion> allQuestions = cache.questions();
 
         List<InterviewQuestion> categoryMatches = allQuestions.stream()
                 .filter(question -> categoryMatches(normalizedQuery, question))
@@ -381,7 +476,7 @@ public class RagKnowledgeService {
         // "给出一道题" has no topic to search for. Keep the default pool in
         // Java interview order instead of asking the model to invent a topic.
         return allQuestions.stream()
-                .filter(question -> normalize(question.sourceFile()).startsWith("java-"))
+                .filter(question -> question.sourceFile().toLowerCase(Locale.ROOT).startsWith("java-"))
                 .limit(RESULT_LIMIT)
                 .toList();
     }
@@ -409,7 +504,7 @@ public class RagKnowledgeService {
         return Optional.empty();
     }
 
-    private boolean isProbablyInsideKnowledgeBase(String query) {
+    private boolean isProbablyInsideKnowledgeBase(String query, KnowledgeCache snapshot) {
         String normalizedQuery = normalize(query);
 
         boolean hasSupportedDomain = SUPPORTED_DOMAIN_TERMS.stream()
@@ -426,9 +521,7 @@ public class RagKnowledgeService {
             return true;
         }
 
-        return questionRepository.findAll()
-                .stream()
-                .flatMap(question -> buildKnowledgeTerms(question).stream())
+        return snapshot.knowledgeTerms().stream()
                 .anyMatch(term -> !term.isBlank() && containsDomainTerm(normalizedQuery, term));
     }
 
@@ -442,7 +535,7 @@ public class RagKnowledgeService {
                     .matcher(normalizedQuery)
                     .find();
         }
-        return normalizedQuery.contains(normalizedTerm);
+        return normalizedQuery.replaceAll("[的与和及]", "").contains(normalizedTerm.replaceAll("[的与和及]", ""));
     }
     private List<String> buildKnowledgeTerms(InterviewQuestion question) {
         List<String> terms = new ArrayList<>();

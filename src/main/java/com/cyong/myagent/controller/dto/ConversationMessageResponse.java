@@ -1,6 +1,6 @@
 package com.cyong.myagent.controller.dto;
 
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import com.cyong.myagent.domain.ConversationMessage;
 
 import java.time.Instant;

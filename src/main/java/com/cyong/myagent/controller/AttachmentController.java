@@ -17,12 +17,13 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.util.concurrent.CompletableFuture;
 
 @RestController
 @RequestMapping("/api/attachments")
 @Tag(name = "附件分析", description = "识别职位图、简历和面试资料，并衔接题库推荐或知识审核")
 public class AttachmentController {
+
+    @org.springframework.beans.factory.annotation.Autowired private SseTasks sseTasks;
 
     private final AttachmentAnalysisService attachmentAnalysisService;
 
@@ -34,7 +35,7 @@ public class AttachmentController {
     @Operation(summary = "上传并分析职位图、简历或面试知识资料")
     public AttachmentAnalysisResult analyze(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "instruction", defaultValue = "") String instruction,
+            @RequestParam(value = "instruction", defaultValue = "") @jakarta.validation.constraints.Size(max = 4000) String instruction,
             @RequestParam(value = "conversationId", required = false) String conversationId) {
         return attachmentAnalysisService.analyze(file, instruction, conversationId);
     }
@@ -45,12 +46,10 @@ public class AttachmentController {
     @Operation(summary = "以 SSE 流式分析附件", description = "发送附件处理阶段和增量分析结果")
     public SseEmitter analyzeStream(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "instruction", defaultValue = "") String instruction,
+            @RequestParam(value = "instruction", defaultValue = "") @jakarta.validation.constraints.Size(max = 4000) String instruction,
             @RequestParam(value = "conversationId", required = false) String conversationId) {
         MultipartFile bufferedFile = buffer(file);
-        SseEmitter emitter = new SseEmitter(0L);
-        CompletableFuture.runAsync(() -> streamAnalysis(emitter, bufferedFile, instruction, conversationId));
-        return emitter;
+        return sseTasks.start(emitter -> streamAnalysis(emitter, bufferedFile, instruction, conversationId));
     }
 
     private void streamAnalysis(SseEmitter emitter,
@@ -70,7 +69,7 @@ public class AttachmentController {
         } catch (Exception exception) {
             try {
                 send(emitter, "error", new AttachmentStreamError(
-                        exception.getMessage() == null ? "附件分析失败" : exception.getMessage()
+                        ApiErrors.publicMessage(exception)
                 ));
             } catch (Exception ignored) {
                 // The client may have disconnected before the error event was sent.

@@ -33,7 +33,7 @@ public record InterviewTurnView(
                 codec.readStrings(entity.getShortcomingsJson()),
                 entity.getRecommendedAnswer(),
                 Boolean.TRUE.equals(entity.getNeedsFollowUp()), entity.getFollowUpQuestion(),
-                codec.readStrings(entity.getReferenceIdsJson()));
+                codec.readStrings(entity.getReferenceIdsJson()), entity.getEvaluationSource(), entity.getFallbackReason());
         return new InterviewTurnView(entity.getId(), entity.getSequenceNo(), entity.getKnowledgeId(),
                 entity.getQuestionTitle(), entity.getQuestionText(), entity.getCategory(),
                 entity.getDifficulty(), entity.isFollowUp(), entity.getUserAnswer(),

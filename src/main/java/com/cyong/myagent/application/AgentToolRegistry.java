@@ -30,7 +30,7 @@ public class AgentToolRegistry {
         try {
             return tool.execute(request == null ? new AgentToolRequest("") : request);
         } catch (RuntimeException exception) {
-            return AgentToolResult.failure(toolName, "TOOL_EXECUTION_FAILED", exception.getMessage());
+            return AgentToolResult.failure(toolName, "TOOL_EXECUTION_FAILED", "工具暂时不可用，请稍后重试");
         }
     }
 

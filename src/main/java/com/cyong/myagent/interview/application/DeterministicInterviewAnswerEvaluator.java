@@ -14,6 +14,7 @@ public class DeterministicInterviewAnswerEvaluator implements InterviewAnswerEva
         if (question == null) {
             throw new IllegalArgumentException("question 不能为空");
         }
-        return InterviewEvaluationSupport.deterministic(question, askedQuestion, userAnswer);
+        return InterviewEvaluationSupport.deterministic(question, askedQuestion, userAnswer)
+                .withSource(com.cyong.myagent.interview.domain.EvaluationSource.RULE_BASED, "");
     }
 }

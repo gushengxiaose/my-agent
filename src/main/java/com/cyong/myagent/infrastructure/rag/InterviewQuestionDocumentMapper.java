@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @Component
-public class InterviewQuestionDocumentMapper {
+public class InterviewQuestionDocumentMapper implements com.cyong.myagent.application.KnowledgeDocumentFactory {
 
     public Document toDocument(InterviewQuestion question) {
         String text = """

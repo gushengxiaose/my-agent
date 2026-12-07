@@ -39,6 +39,14 @@ public class InterviewJsonCodec {
         }
     }
 
+    com.cyong.myagent.domain.InterviewQuestion readScenarioQuestion(String json) {
+        try {
+            return objectMapper.readValue(json, com.cyong.myagent.domain.InterviewQuestion.class);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("无法读取已保存的场景题及评分依据", exception);
+        }
+    }
+
     public Map<String, Double> readScores(String json) {
         if (json == null || json.isBlank()) {
             return Map.of();

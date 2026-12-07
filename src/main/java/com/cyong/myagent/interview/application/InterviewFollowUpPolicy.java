@@ -13,6 +13,13 @@ public final class InterviewFollowUpPolicy {
     private InterviewFollowUpPolicy() {
     }
 
+    public static boolean shouldSwitchTopic(InterviewEvaluation evaluation) {
+        return evaluation != null && evaluation.updatesLearningState()
+                && (evaluation.totalScore() < 75
+                || !evaluation.missingKnowledgePoints().isEmpty()
+                || !evaluation.misconceptions().isEmpty());
+    }
+
     public static boolean shouldAskFollowUp(InterviewEvaluation evaluation, int previousFollowUps) {
         return evaluation != null
                 && evaluation.needsFollowUp()

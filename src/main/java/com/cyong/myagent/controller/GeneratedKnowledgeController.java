@@ -33,8 +33,14 @@ public class GeneratedKnowledgeController {
         return generatedKnowledgeService.findByStatus(KnowledgeReviewStatus.PENDING_REVIEW);
     }
 
+    @GetMapping("/{id}")
+    @Operation(summary = "查看审核与异步发布状态")
+    public GeneratedKnowledgeReview detail(@PathVariable String id) {
+        return generatedKnowledgeService.findById(id);
+    }
+
     @PostMapping("/{id}/approve")
-    @Operation(summary = "审核通过并发布知识")
+    @Operation(summary = "审核通过并加入可重试发布队列")
     public GeneratedKnowledgeReview approve(@PathVariable String id,
                                             @Valid @RequestBody ReviewRequest request) {
         return generatedKnowledgeService.approve(id, request.reviewer());
@@ -47,6 +53,6 @@ public class GeneratedKnowledgeController {
         return generatedKnowledgeService.reject(id, request.reviewer());
     }
 
-    public record ReviewRequest(@NotBlank String reviewer) {
+    public record ReviewRequest(@NotBlank @jakarta.validation.constraints.Size(max = 120) String reviewer) {
     }
 }

@@ -3,6 +3,8 @@ package com.cyong.myagent.interview.application;
 import com.cyong.myagent.domain.InterviewQuestion;
 import com.cyong.myagent.interview.domain.InterviewEvaluation;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.cyong.myagent.interview.domain.EvaluationSource;
 import org.springframework.stereotype.Component;
 
 import java.util.regex.Matcher;
@@ -31,7 +33,9 @@ public class InterviewEvaluationJsonParser {
                                                String userAnswer) {
         try {
             String json = extractJson(raw);
-            InterviewEvaluationPayload payload = objectMapper.readValue(json, InterviewEvaluationPayload.class);
+            JsonNode tree = objectMapper.readTree(json);
+            validatePayload(tree);
+            InterviewEvaluationPayload payload = objectMapper.treeToValue(tree, InterviewEvaluationPayload.class);
             InterviewEvaluation result = payload.toEvaluation();
             validate(result);
             return new InterviewEvaluation(
@@ -44,7 +48,8 @@ public class InterviewEvaluationJsonParser {
                     normalizeReferences(result.references(), question)
             );
         } catch (Exception ignored) {
-            return InterviewEvaluationSupport.deterministic(question, askedQuestion, userAnswer);
+            return InterviewEvaluationSupport.deterministic(question, askedQuestion, userAnswer)
+                    .withSource(EvaluationSource.FALLBACK, "INVALID_MODEL_OUTPUT");
         }
     }
 
@@ -59,6 +64,29 @@ public class InterviewEvaluationJsonParser {
         return matcher.group();
     }
 
+    private void validatePayload(JsonNode tree) {
+        if (tree == null || !tree.isObject()) throw new IllegalArgumentException("需要 JSON 对象");
+        for (String field : java.util.List.of("totalScore", "correctness", "completeness", "principleDepth", "expression")) {
+            JsonNode value = tree.get(field);
+            if (value == null || !value.isIntegralNumber() || !value.canConvertToInt()
+                    || value.intValue() < 0 || value.intValue() > 100) {
+                throw new IllegalArgumentException("缺失或非法评分字段: " + field);
+            }
+        }
+        for (String field : java.util.List.of("coveredKnowledgePoints", "missingKnowledgePoints",
+                "misconceptions", "suggestions", "shortcomings", "references")) {
+            JsonNode values = tree.get(field);
+            if (values == null || !values.isArray()) throw new IllegalArgumentException("缺失列表: " + field);
+            for (JsonNode value : values) if (!value.isTextual()) throw new IllegalArgumentException("列表必须是字符串");
+        }
+        if (!tree.path("needsFollowUp").isBoolean()) throw new IllegalArgumentException("缺失追问标记");
+        double weighted = tree.get("correctness").intValue() * .35 + tree.get("completeness").intValue() * .30
+                + tree.get("principleDepth").intValue() * .20 + tree.get("expression").intValue() * .15;
+        if (Math.abs(tree.get("totalScore").intValue() - weighted) > 5) {
+            throw new IllegalArgumentException("总分与维度加权结果不一致");
+        }
+    }
+
     private void validate(InterviewEvaluation evaluation) {
         if (evaluation.totalScore() < 0 || evaluation.totalScore() > 100
                 || evaluation.correctness() < 0 || evaluation.correctness() > 100
@@ -68,7 +96,6 @@ public class InterviewEvaluationJsonParser {
             throw new IllegalArgumentException("评分必须在 0 到 100 之间");
         }
         if (evaluation.scoreReason().isBlank()
-                || evaluation.shortcomings().isEmpty()
                 || evaluation.recommendedAnswer().isBlank()) {
             throw new IllegalArgumentException("评价必须包含评分依据、具体不足和参考回答");
         }

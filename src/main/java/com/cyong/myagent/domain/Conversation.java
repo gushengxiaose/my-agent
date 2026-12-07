@@ -9,4 +9,8 @@ public record Conversation(
         Instant createdAt,
         Instant updatedAt
 ) {
+    public Conversation {
+        createdAt = createdAt == null ? null : createdAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        updatedAt = updatedAt == null ? null : updatedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
 }

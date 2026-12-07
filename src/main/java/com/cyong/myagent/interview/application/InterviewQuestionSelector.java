@@ -62,14 +62,21 @@ public class InterviewQuestionSelector {
         List<String> ragIds = ragCandidates == null ? List.of() : ragCandidates.stream()
                 .map(InterviewQuestion::id)
                 .toList();
+        Comparator<ScoredQuestion> ranking = Comparator.comparing(ScoredQuestion::dueInScope)
+                .thenComparingInt(ScoredQuestion::score)
+                .thenComparing(item -> item.question().sourceFile())
+                .thenComparingInt(item -> item.question().displayOrder());
+        if (!criteria.previousCategory().isBlank()) {
+            ranking = Comparator.<ScoredQuestion, Boolean>comparing(item ->
+                            !normalize(item.question().category()).equals(normalize(criteria.previousCategory())))
+                    .thenComparing(item -> matchesDirection(item.question(), criteria.direction()))
+                    .thenComparing(ranking);
+        }
         return candidates.stream()
                 .map(question -> new ScoredQuestion(question,
                         dueIds.contains(question.id()) && matchesReviewScope(question, criteria),
                         score(question, criteria, ragIds, mastery)))
-                .max(Comparator.comparing(ScoredQuestion::dueInScope)
-                        .thenComparingInt(ScoredQuestion::score)
-                        .thenComparing(item -> item.question().sourceFile())
-                        .thenComparingInt(item -> item.question().displayOrder()))
+                .max(ranking)
                 .orElseThrow(() -> new IllegalStateException("无法选择下一道面试题"))
                 .question();
     }
@@ -87,25 +94,19 @@ public class InterviewQuestionSelector {
                 score += 5_000;
             }
         }
+        // One latest observation per concept; neither duplicate rows nor fully mastered points add weight.
+        var concepts = new java.util.HashMap<String, MasterySnapshot>();
         for (MasterySnapshot item : mastery) {
-            if (item.knowledgeId().equals(question.id())) {
-                score += Math.max(0, 1_500 - item.averageScore().intValue() * 10);
-                if ("WEAK".equals(item.masteryLevel())) {
-                    score += 800;
-                }
-            }
-            // Mastery is recorded per question and knowledge point. A weak
-            // point should also influence sibling questions that cover the
-            // same concept, otherwise adaptation is limited to repeats of
-            // the exact question.
-            if (contains(searchable, item.knowledgePoint())) {
-                score += Math.max(0, 2_000 - item.averageScore().intValue() * 12);
-                if ("WEAK".equals(item.masteryLevel())) {
-                    score += 1_000;
-                }
-            }
+            concepts.merge(normalize(item.knowledgePoint()), item, (left, right) ->
+                    right.lastAnsweredAt().isAfter(left.lastAnsweredAt()) ? right : left);
         }
-        if (contains(searchable, criteria.direction())) {
+        double weakness = concepts.values().stream()
+                .filter(item -> contains(searchable, item.knowledgePoint()))
+                .mapToDouble(item -> Math.max(0, 80 - item.averageScore().doubleValue()) / 80.0)
+                .average().orElse(0);
+        score += (int) Math.round(weakness * 2_000);
+        if (mastery.stream().noneMatch(item -> item.knowledgeId().equals(question.id()))) score += 300;
+        if (matchesDirection(question, criteria.direction())) {
             score += 700;
         }
         if (contains(searchable, criteria.difficulty())) {
@@ -117,8 +118,20 @@ public class InterviewQuestionSelector {
         return score;
     }
 
+    private boolean matchesDirection(InterviewQuestion question, String direction) {
+        if (direction.isBlank()) return true;
+        String category = normalize(question.category());
+        String requested = normalize(direction);
+        if (category.equals(requested) || requested.contains(category)) return true;
+        // The standard combined direction "Java 基础与并发" is a soft preference for either branch.
+        return java.util.Arrays.stream(requested.split("[与、,，/]+"))
+                .filter(part -> part.length() >= 2)
+                .anyMatch(part -> category.contains(part) || (part.startsWith("java")
+                        && category.contains(part.substring(4)) && part.length() > 4));
+    }
+
     private boolean matchesReviewScope(InterviewQuestion question, SelectionCriteria criteria) {
-        return (criteria.direction().isBlank() || contains(searchable(question), criteria.direction()))
+        return matchesDirection(question, criteria.direction())
                 && (criteria.difficulty().isBlank()
                 || normalize(question.difficult()).equals(normalize(criteria.difficulty())));
     }
@@ -158,12 +171,19 @@ public class InterviewQuestionSelector {
             String direction,
             String difficulty,
             Set<String> completedKnowledgeIds,
-            List<String> missingKnowledgePoints
+            List<String> missingKnowledgePoints,
+            String previousCategory
     ) {
+        public SelectionCriteria(String targetRole, String direction, String difficulty,
+                                 Set<String> completedKnowledgeIds, List<String> missingKnowledgePoints) {
+            this(targetRole, direction, difficulty, completedKnowledgeIds, missingKnowledgePoints, "");
+        }
+
         public SelectionCriteria {
             targetRole = normalizeValue(targetRole);
             direction = normalizeValue(direction);
             difficulty = normalizeValue(difficulty);
+            previousCategory = normalizeValue(previousCategory);
             completedKnowledgeIds = completedKnowledgeIds == null
                     ? Set.of() : Set.copyOf(new HashSet<>(completedKnowledgeIds));
             missingKnowledgePoints = missingKnowledgePoints == null

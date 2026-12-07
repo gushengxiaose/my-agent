@@ -26,6 +26,11 @@ public class AgentRunService {
     private final AgentRunStepRepository stepRepository;
     private final Clock clock;
     private final AgentRunMetricsReportWriter reportWriter;
+    @Autowired private TransactionBoundary transactions;
+    private final java.util.concurrent.atomic.AtomicBoolean metricsDirty = new java.util.concurrent.atomic.AtomicBoolean();
+    private <T> T isolated(Supplier<T> action) {
+        return transactions == null ? action.get() : transactions.independent(action);
+    }
 
     @Autowired
     public AgentRunService(AgentRunRepository runRepository,
@@ -62,12 +67,12 @@ public class AgentRunService {
         );
 
         try {
-            runRepository.save(AgentRunEntity.running(
+            isolated(() -> runRepository.save(AgentRunEntity.running(
                     context.runId(), conversationId, mode, userMessage, startedAt
-            ));
+            )));
         } catch (RuntimeException exception) {
             log.warn("Agent run 写入失败，不影响本次请求: runId={}, error={}",
-                    context.runId(), exception.getMessage());
+                    context.runId(), exception.getClass().getSimpleName());
         }
         return context;
     }
@@ -93,14 +98,22 @@ public class AgentRunService {
             return result;
         } catch (RuntimeException exception) {
             Instant completedAt = clock.instant();
-            step.fail(completedAt, elapsedMillis(startedAt, completedAt), exception.getMessage());
+            step.fail(completedAt, elapsedMillis(startedAt, completedAt), exception.getClass().getSimpleName());
             saveStep(step);
             throw exception;
         }
     }
 
     public void succeed(AgentRunContext context) {
-        finish(context, AgentRunStatus.SUCCEEDED, null, null);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCompletion(int status) {
+                            if (status == STATUS_COMMITTED) finish(context, AgentRunStatus.SUCCEEDED, null, null);
+                            else finish(context, AgentRunStatus.FAILED, "BUSINESS_ROLLBACK", "业务事务未提交");
+                        }
+                    });
+        } else finish(context, AgentRunStatus.SUCCEEDED, null, null);
     }
 
     public void fail(AgentRunContext context, String errorCode, String errorMessage) {
@@ -114,22 +127,27 @@ public class AgentRunService {
             return;
         }
         try {
-            runRepository.findById(context.runId()).ifPresent(run -> {
-                run.recordQualitySignals(groundedAnswer, aiGenerated);
-                runRepository.save(run);
+            isolated(() -> {
+                runRepository.findById(context.runId()).ifPresent(run -> {
+                    run.recordQualitySignals(groundedAnswer, aiGenerated);
+                    runRepository.save(run);
+                });
+                return null;
             });
         } catch (RuntimeException exception) {
             log.warn("Agent run 质量信号写入失败，不影响本次请求: runId={}, error={}",
-                    context.runId(), exception.getMessage());
+                    context.runId(), exception.getClass().getSimpleName());
         }
     }
 
     public void recordFeedback(String runId, boolean helpful) {
-        AgentRunEntity run = runRepository.findById(runId)
-                .orElseThrow(() -> new AgentRunNotFoundException(runId));
-        run.recordFeedback(helpful, clock.instant());
-        runRepository.save(run);
-        writeMetricsSnapshot();
+        isolated(() -> {
+            AgentRunEntity run = runRepository.findById(runId).orElseThrow(() -> new AgentRunNotFoundException(runId));
+            run.recordFeedback(helpful, clock.instant());
+            runRepository.save(run);
+            return null;
+        });
+        metricsDirty.set(true);
     }
 
     public AgentRunMetrics metrics() {
@@ -139,76 +157,25 @@ public class AgentRunService {
     }
 
     private AgentRunMetrics calculateMetrics() {
-        List<AgentRunEntity> runs = Objects.requireNonNullElse(runRepository.findAll(), List.of());
-        List<AgentRunStepEntity> steps = Objects.requireNonNullElse(stepRepository.findAll(), List.of());
-        long totalRuns = runs.size();
-        long succeededRuns = runs.stream().filter(run -> run.getStatus() == AgentRunStatus.SUCCEEDED).count();
-        long failedRuns = runs.stream().filter(run -> run.getStatus() == AgentRunStatus.FAILED).count();
-        long measuredRuns = runs.stream()
-                .filter(run -> run.getStatus() == AgentRunStatus.SUCCEEDED)
-                .filter(run -> run.getAiGenerated() != null)
-                .count();
-        long toolRuns = steps.stream()
-                .filter(step -> "tool".equals(step.getType()))
-                .count();
-        long successfulToolRuns = steps.stream()
-                .filter(step -> "tool".equals(step.getType()))
-                .filter(step -> step.getStatus() == AgentStepStatus.SUCCEEDED)
-                .count();
-        long groundedInterviewRuns = runs.stream()
-                .filter(run -> "interview".equals(run.getMode()))
-                .filter(run -> run.getStatus() == AgentRunStatus.SUCCEEDED)
-                .filter(run -> run.getAiGenerated() != null)
-                .filter(run -> Boolean.TRUE.equals(run.getGroundedAnswer()))
-                .count();
-        long interviewRuns = runs.stream()
-                .filter(run -> "interview".equals(run.getMode()))
-                .filter(run -> run.getStatus() == AgentRunStatus.SUCCEEDED)
-                .filter(run -> run.getAiGenerated() != null)
-                .count();
-        long generatedRuns = runs.stream()
-                .filter(run -> run.getStatus() == AgentRunStatus.SUCCEEDED)
-                .filter(run -> Boolean.TRUE.equals(run.getAiGenerated()))
-                .count();
-        long ratedRuns = runs.stream().filter(run -> run.getFeedbackScore() != null).count();
-        long positiveRatings = runs.stream()
-                .filter(run -> Integer.valueOf(1).equals(run.getFeedbackScore()))
-                .count();
-        long completedWithDuration = runs.stream().filter(run -> run.getDurationMs() != null).count();
-        long durationTotal = runs.stream()
-                .filter(run -> run.getDurationMs() != null)
-                .mapToLong(AgentRunEntity::getDurationMs)
-                .sum();
-
-        return new AgentRunMetrics(
-                totalRuns,
-                succeededRuns,
-                failedRuns,
-                ratio(succeededRuns, totalRuns),
-                measuredRuns,
-                interviewRuns,
-                groundedInterviewRuns,
-                ratio(groundedInterviewRuns, interviewRuns),
-                generatedRuns,
-                ratio(generatedRuns, measuredRuns),
-                toolRuns,
-                successfulToolRuns,
-                ratio(successfulToolRuns, toolRuns),
-                ratedRuns,
-                positiveRatings,
-                ratio(positiveRatings, ratedRuns),
-                completedWithDuration == 0 ? 0 : durationTotal / completedWithDuration
-        );
+        var runs = runRepository.aggregateMetrics();
+        var steps = stepRepository.aggregateMetrics();
+        if (runs == null || steps == null) return new AgentRunMetrics(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0);
+        return new AgentRunMetrics(runs.getTotalRuns(), runs.getSucceededRuns(), runs.getFailedRuns(),
+                ratio(runs.getSucceededRuns(), runs.getTotalRuns()), runs.getMeasuredRuns(), runs.getInterviewRuns(),
+                runs.getGroundedInterviewRuns(), ratio(runs.getGroundedInterviewRuns(), runs.getInterviewRuns()),
+                runs.getGeneratedRuns(), ratio(runs.getGeneratedRuns(), runs.getMeasuredRuns()),
+                steps.getTotalTools(), steps.getSucceededTools(), ratio(steps.getSucceededTools(), steps.getTotalTools()),
+                runs.getRatedRuns(), runs.getPositiveRatings(), ratio(runs.getPositiveRatings(), runs.getRatedRuns()),
+                (long) runs.getAverageDuration());
     }
 
-    private void writeMetricsSnapshot() {
-        if (reportWriter == null) {
-            return;
-        }
-        try {
-            writeReport(calculateMetrics());
-        } catch (RuntimeException exception) {
-            log.warn("Agent 运行指标报告写入失败，不影响本次请求: error={}", exception.getMessage());
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60000, initialDelay = 60000)
+    public void flushMetricsSnapshot() {
+        if (reportWriter == null || !metricsDirty.compareAndSet(true, false)) return;
+        try { writeReport(calculateMetrics()); }
+        catch (RuntimeException exception) {
+            metricsDirty.set(true);
+            log.warn("Metrics snapshot deferred: {}", exception.getClass().getSimpleName());
         }
     }
 
@@ -219,7 +186,8 @@ public class AgentRunService {
         try {
             reportWriter.write(metrics);
         } catch (RuntimeException exception) {
-            log.warn("Agent 运行指标报告写入失败，不影响本次请求: error={}", exception.getMessage());
+            metricsDirty.set(true);
+            log.warn("Agent 运行指标报告写入失败，稍后重试: error={}", exception.getClass().getSimpleName());
         }
     }
 
@@ -240,10 +208,10 @@ public class AgentRunService {
 
     private AgentRunStepEntity saveStep(AgentRunStepEntity step) {
         try {
-            return stepRepository.save(step);
+            return isolated(() -> stepRepository.save(step));
         } catch (RuntimeException exception) {
             log.warn("Agent run step 写入失败，不影响本次请求: runId={}, step={}, error={}",
-                    step.getRunId(), step.getName(), exception.getMessage());
+                    step.getRunId(), step.getName(), exception.getClass().getSimpleName());
             return step;
         }
     }
@@ -257,16 +225,18 @@ public class AgentRunService {
         }
 
         try {
-            runRepository.findById(context.runId()).ifPresent(run -> {
-                Instant completedAt = clock.instant();
-                run.finish(status, completedAt,
-                        elapsedMillis(context.startedAt(), completedAt), errorCode, errorMessage);
-                runRepository.save(run);
-                writeMetricsSnapshot();
+            isolated(() -> {
+                runRepository.findById(context.runId()).ifPresent(run -> {
+                    Instant completedAt = clock.instant();
+                    run.finish(status, completedAt, elapsedMillis(context.startedAt(), completedAt), errorCode, errorMessage);
+                    runRepository.save(run);
+                });
+                return null;
             });
+            metricsDirty.set(true);
         } catch (RuntimeException exception) {
             log.warn("Agent run 状态更新失败，不影响本次请求: runId={}, error={}",
-                    context.runId(), exception.getMessage());
+                    context.runId(), exception.getClass().getSimpleName());
         }
     }
 

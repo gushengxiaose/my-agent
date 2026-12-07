@@ -7,7 +7,7 @@ import com.cyong.myagent.application.ConversationRepository;
 import com.cyong.myagent.application.GeneratedKnowledgeReview;
 import com.cyong.myagent.application.GeneratedKnowledgeService;
 import com.cyong.myagent.application.KnowledgeReviewStatus;
-import com.cyong.myagent.application.QuestionReference;
+import com.cyong.myagent.domain.QuestionReference;
 import com.cyong.myagent.application.RecentConversationMemory;
 import com.cyong.myagent.domain.ConversationMessage;
 import com.cyong.myagent.domain.InterviewQuestion;
@@ -88,6 +88,7 @@ public class AttachmentAnalysisService {
                 ? progress -> {
                 }
                 : progressListener;
+        if (instruction != null && instruction.length() > 4000) throw new IllegalArgumentException("附件指令不能超过4000字符");
         String normalizedInstruction = instruction == null ? "" : instruction.trim();
         String normalizedConversationId = normalizeConversationId(conversationId);
         if (normalizedConversationId != null
@@ -123,6 +124,7 @@ public class AttachmentAnalysisService {
                     "question_recommendation",
                     () -> recommendationService.recommend(extracted.text(), analysis.knowledgePoints())
             );
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             List<GeneratedKnowledgeReview> imported = analysis.type()
                     == com.cyong.myagent.attachment.domain.AttachmentType.INTERVIEW_KNOWLEDGE
                     ? executeStep(
@@ -144,6 +146,7 @@ public class AttachmentAnalysisService {
                     .map(item -> new QuestionReference(item.id(), item.title()))
                     .toList();
             String answer = formatAnswer(analysis, recommendations, pendingIds);
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             if (normalizedConversationId != null) {
                 report(listener, "persistence", "正在保存附件分析结果");
                 persistExchange(normalizedConversationId, userMessage, answer, references, run.runId());
@@ -166,7 +169,7 @@ public class AttachmentAnalysisService {
                     true
             );
         } catch (RuntimeException exception) {
-            agentRunService.fail(run, "ATTACHMENT_ANALYSIS_FAILED", exception.getMessage());
+            agentRunService.fail(run, "ATTACHMENT_ANALYSIS_FAILED", exception.getClass().getSimpleName());
             throw exception;
         }
     }
@@ -224,7 +227,10 @@ public class AttachmentAnalysisService {
 
         return unique.values().stream()
                 .limit(properties.getMaxImportedQuestions())
-                .map(generatedKnowledgeService::saveImported)
+                .map(question -> {
+                    if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+                    return generatedKnowledgeService.saveImported(question);
+                })
                 .toList();
     }
 
